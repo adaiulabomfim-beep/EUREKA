@@ -150,7 +150,7 @@ export const Memorial: React.FC<MemorialProps> = ({
             const W_disp = isKgf ? Math.round(W_N / g).toLocaleString('pt-BR') : (W_N / 1000).toFixed(3);
             const d_W_A = eq.d_W_A ?? (H / 2) * cosTheta;
 
-            const rho_g = config?.fluidoMontante?.densidade ?? analyzedResults.densityUp ?? 1261.3;
+            const rho_g = config?.fluidoMontante?.densidade ?? analyzedResults.densityUp ?? 1260;
             const rho_a = config?.fluidoJusante?.densidade ?? analyzedResults.densityDown ?? 998.2;
             const gamma_g_N = analyzedResults.gammaUp ?? rho_g * g;
             const gamma_a_N = analyzedResults.gammaDown ?? rho_a * g;

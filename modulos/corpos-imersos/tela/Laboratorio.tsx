@@ -649,25 +649,169 @@ export const Laboratorio: React.FC<BodyFallLabProps> = ({ onContextUpdate }) => 
     }
   ];
 
+  const contextString = useMemo(() => {
+    const activeEx = activeExerciseId ? EXERCISES.find((ex) => ex.id === activeExerciseId) : null;
+    const statusAnalise = isSimulating ? 'Analisado' : 'Aguardando Análise';
+
+    if (anchoredBuoyMode) {
+      const header = [
+        'Lab Hidrostática - Corpos Imersos (Boia Esférica Submersa Ancorada por Cabo)',
+        activeEx ? `Cenário: ${activeEx.title}` : '',
+        `Status: ${statusAnalise}`,
+        `Parâmetros: D=${buoyDiameterM.toFixed(2)}m (R=${(buoyDiameterM / 2).toFixed(2)}m), W=${buoyWeightKN.toFixed(2)} kN (${(buoyWeightKN * 1000).toFixed(0)} N), Fluido=${selectedFluid} (γ=${buoyFluidSpecificWeightKN.toFixed(2)} kN/m³, ρ=${rhoA.toFixed(1)} kg/m³), g=${gravity} m/s²`,
+      ].filter(Boolean);
+
+      if (!isSimulating) {
+        return [...header, 'Resultados: Ainda não calculados (clique em Analisar/Simular para obter V, E e tração T).'].join(' | ');
+      }
+      return [
+        ...header,
+        `Resultados: V_submerso=${physics.volume.toFixed(4)} m³, Empuxo E=${(physics.buoyancyForce / 1000).toFixed(2)} kN (${physics.buoyancyForce.toFixed(1)} N, para cima), Tração no cabo T=${(physics.cordTension / 1000).toFixed(2)} kN (${physics.cordTension.toFixed(1)} N, para baixo), Condição=${physics.status}`,
+      ].join(' | ');
+    }
+
+    if (interfaceEquilibriumMode) {
+      const header = [
+        'Lab Hidrostática - Corpos Imersos (Equilíbrio na Interface de Dois Fluidos Imiscíveis)',
+        activeEx ? `Cenário: ${activeEx.title}` : '',
+        `Status: ${statusAnalise}`,
+        `CAMADAS VERTICAIS SOBREPOSTAS: Fluido superior=${selectedFluid} (d_sup=${upperFluidRelativeDensity}, ρ=${rhoA.toFixed(1)} kg/m³, h_camada=${depthA}cm) sobre Fluido inferior=${selectedFluidB} (d_inf=${lowerFluidRelativeDensity}, ρ=${rhoB.toFixed(1)} kg/m³, h_camada=${depthB}cm)`,
+        `Corpo: ${selectedMaterial} (d_corpo=${bodyRelativeDensity}, ρ=${(bodyRelativeDensity * 1000).toFixed(1)} kg/m³, largura=${illustrativeWidthCm}cm, altura total H=a+b=${illustrativeHeightCm}cm)`,
+      ].filter(Boolean);
+
+      if (!isSimulating) {
+        return [...header, 'Resultados: Ainda não calculados (clique em Analisar/Simular para obter razão a/b e forças).'].join(' | ');
+      }
+      return [
+        ...header,
+        `Resultados: Razão a/b=${(physics.ratioAtoB ?? 0).toFixed(4)} (fração superior=${((physics.fractionA ?? 0) * 100).toFixed(2)}%, altura a=${(physics.heightA_cm ?? 0).toFixed(2)}cm no fluido sup., altura b=${(physics.heightB_cm ?? 0).toFixed(2)}cm no fluido inf.), Peso P=${physics.objectWeight.toFixed(1)} N, E_sup=${physics.E_A.toFixed(1)} N, E_inf=${physics.E_B.toFixed(1)} N, E_total=${physics.buoyancyForce.toFixed(1)} N, Status=${physics.status}`,
+      ].join(' | ');
+    }
+
+    if (floatingEquilibriumMode) {
+      const header = [
+        'Lab Hidrostática - Corpos Imersos (Equilíbrio de Cilindro Flutuante)',
+        activeEx ? `Cenário: ${activeEx.title}` : '',
+        `Status: ${statusAnalise}`,
+        `Parâmetros: Cilindro vertical D=${cylinderDiameterCm}cm, Altura total H=${cylinderHeightCm}cm, Altura submersa h_sub=${submergedHeightCm}cm, Fluido=${selectedFluid} (ρ=${rhoA.toFixed(1)} kg/m³, γ=${(rhoA * gravity).toFixed(1)} N/m³)`,
+      ].filter(Boolean);
+
+      if (!isSimulating) {
+        return [...header, 'Resultados: Ainda não calculados (clique em Analisar/Simular para obter V_sub, E, P e m).'].join(' | ');
+      }
+      return [
+        ...header,
+        `Resultados: V_sub=${(physics.vol_deslocado * 1e6).toFixed(2)} cm³ (${physics.vol_deslocado.toFixed(6)} m³), Empuxo E=${physics.buoyancyForce.toFixed(3)} N, Peso P=${physics.objectWeight.toFixed(3)} N, Massa m=${(physics.objectMass * 1000).toFixed(1)} g (${physics.objectMass.toFixed(4)} kg), ρ_eq=${physics.equivalentDensity.toFixed(1)} kg/m³, Status=${physics.status}`,
+      ].join(' | ');
+    }
+
+    if (inverseSpecificWeightMode) {
+      const header = [
+        'Lab Hidrostática - Corpos Imersos (Determinação do Peso Específico pelo Peso Aparente)',
+        activeEx ? `Cenário: ${activeEx.title}` : '',
+        `Status: ${statusAnalise}`,
+        `Parâmetros: Peso real no ar P=${realWeightN} N, Peso aparente submerso P_ap=${apparentWeightN} N, Fluido=${selectedFluid} (γ_fluido=${fluidSpecificWeight} N/m³, ρ=${rhoA.toFixed(2)} kg/m³), g=${gravity} m/s²`,
+      ].filter(Boolean);
+
+      if (!isSimulating) {
+        return [...header, 'Resultados: Ainda não calculados (clique em Analisar/Simular para obter E, V e γ_corpo).'].join(' | ');
+      }
+      return [
+        ...header,
+        `Resultados: Empuxo E=P−P_ap=${physics.buoyancyForce.toFixed(2)} N, Volume deslocado V=${physics.vol_deslocado.toFixed(6)} m³, γ_corpo=${(physics.objectSpecificWeight ?? 0).toFixed(1)} N/m³, ρ_corpo=${physics.objectDensity.toFixed(1)} kg/m³, Status=${physics.status}`,
+      ].join(' | ');
+    }
+
+    const shapeLabel =
+      shape === ObjectShape.CUBE
+        ? `Cubo (aresta=${dim1}cm)`
+        : shape === ObjectShape.SPHERE
+        ? `Esfera (raio=${dim1}cm, D=${dim1 * 2}cm)`
+        : `Cilindro (raio=${dim1}cm, altura=${dim2}cm)`;
+
+    const fluidDesc = enableTwoFluids
+      ? `CAMADAS VERTICAIS SOBREPOSTAS: Fluido A (superior)=${selectedFluid} (ρ=${rhoA} kg/m³, h=${depthA}cm) sobre Fluido B (inferior)=${selectedFluidB} (ρ=${rhoB} kg/m³, h=${depthB}cm)`
+      : `Fluido=${selectedFluid} (ρ=${rhoA} kg/m³, γ=${(rhoA * gravity).toFixed(1)} N/m³, h=${depthA}cm)`;
+
+    const block2Desc = twoBlocks
+      ? ` | Bloco 2 (${selectedMaterial2}, ρ=${density2} kg/m³, dim=${dim1_2}cm, corda=${cordLength}cm)`
+      : '';
+
+    const extraWDesc = extraWeight > 0 ? ` | Carga extra=${extraWeight} N` : '';
+
+    const header = [
+      'Lab Hidrostática - Corpos Imersos',
+      activeEx ? `Cenário: ${activeEx.title}` : '',
+      `Status: ${statusAnalise}`,
+      `Corpo 1: ${shapeLabel}, Material=${selectedMaterial} (ρ=${customObjDensity} kg/m³)${extraWDesc}${block2Desc}`,
+      fluidDesc,
+      `Tanque: ${tankWidth}×${tankDepth}×${tankHeight} cm, g=${gravity} m/s²`,
+    ].filter(Boolean);
+
+    if (!isSimulating) {
+      return [...header, 'Resultados: Ainda não simulados (clique em Simular/Analisar para calcular empuxo, volume deslocado e equilíbrio).'].join(' | ');
+    }
+
+    const eqBuoy = initialPhysics.eqBuoyancyForce ?? physics.buoyancyForce;
+    const eqVol = initialPhysics.eqVolDeslocado ?? physics.vol_deslocado;
+    const eqHSub = initialPhysics.eqHSubActual ?? physics.h_sub_actual;
+    const eqApparentW = Math.max(0, physics.objectWeight - eqBuoy);
+    return [
+      ...header,
+      `Resultados (Equilíbrio): Status=${initialPhysics.status}, Peso Total P=${physics.objectWeight.toFixed(2)} N, Empuxo E=${eqBuoy.toFixed(2)} N, Volume Deslocado V_sub=${eqVol.toFixed(6)} m³, Altura Submersa h_sub=${eqHSub.toFixed(2)} cm, Peso Aparente=${eqApparentW.toFixed(2)} N${twoBlocks ? `, Tração no cabo=${initialPhysics.cordTension.toFixed(2)} N` : ''}`,
+    ].join(' | ');
+  }, [
+    activeExerciseId,
+    isSimulating,
+    anchoredBuoyMode,
+    buoyDiameterM,
+    buoyWeightKN,
+    selectedFluid,
+    buoyFluidSpecificWeightKN,
+    rhoA,
+    gravity,
+    physics,
+    initialPhysics,
+    interfaceEquilibriumMode,
+    upperFluidRelativeDensity,
+    depthA,
+    selectedFluidB,
+    lowerFluidRelativeDensity,
+    rhoB,
+    depthB,
+    selectedMaterial,
+    bodyRelativeDensity,
+    illustrativeWidthCm,
+    illustrativeHeightCm,
+    floatingEquilibriumMode,
+    cylinderDiameterCm,
+    cylinderHeightCm,
+    submergedHeightCm,
+    inverseSpecificWeightMode,
+    realWeightN,
+    apparentWeightN,
+    fluidSpecificWeight,
+    shape,
+    dim1,
+    dim2,
+    customObjDensity,
+    enableTwoFluids,
+    twoBlocks,
+    selectedMaterial2,
+    density2,
+    dim1_2,
+    cordLength,
+    extraWeight,
+    tankWidth,
+    tankDepth,
+    tankHeight,
+  ]);
+
   useEffect(() => {
     if (onContextUpdate) {
-      onContextUpdate(
-        `CONTEXTO DO LABORATÓRIO DE EMPUXO: Objeto: ${shape} (${selectedMaterial}), Peso: ${physics.objectWeight.toFixed(
-          2
-        )} N, Empuxo: ${physics.buoyancyForce.toFixed(2)} N, Estado: ${physics.status}, Submerso: ${physics.h_sub_actual.toFixed(
-          2
-        )} cm`
-      );
+      onContextUpdate(contextString);
     }
-  }, [
-    onContextUpdate,
-    physics.objectWeight,
-    physics.buoyancyForce,
-    physics.status,
-    physics.h_sub_actual,
-    shape,
-    selectedMaterial,
-  ]);
+  }, [contextString, onContextUpdate]);
 
   useEffect(() => {
     setIsSimulating(false);

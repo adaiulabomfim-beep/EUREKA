@@ -96,7 +96,7 @@ export const PRESETS: { [key: string]: PresetComporta } = {
     fluidoMontante: {
       chave: 'glicerina20C',
       nivel: 2.0,
-      densidade: 1261.3,
+      densidade: 1260,
       gravidade: 9.81,
     },
     fluidoJusante: {

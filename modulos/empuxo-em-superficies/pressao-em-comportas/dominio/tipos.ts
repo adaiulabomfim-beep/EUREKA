@@ -68,7 +68,7 @@ export const FLUIDOS_PREDEFINIDOS: Record<string, FluidoInfo> = {
   },
   glicerina20C: {
     nome: 'Glicerina (20 °C)',
-    densidade: 1261.3,
+    densidade: 1260,
     corPrimaria: '#a78bfa',
     corSecundaria: '#7c3aed',
     corSuperficie: '#c4b5fd',

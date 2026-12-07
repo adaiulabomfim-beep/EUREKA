@@ -7,6 +7,7 @@ import {
 } from '../dominio/tipos';
 import { DAM_PRESETS } from '../dominio/presets';
 import { simularBarragem } from '../calculos/simulador';
+import { identificarLadosHidraulicos } from '../calculos/hidrostaticaSuperficieInclinada';
 import { RenderizadorBarragens } from '../visual/RenderizadorBarragens';
 import { registroTiposBarragem } from '../dominio/registroTipos';
 import { PainelControles } from './PainelControles';
@@ -267,24 +268,116 @@ export const Laboratorio: React.FC<DamLabProps> = ({ onContextUpdate }) => {
     }
   };
 
-  const contextString = useMemo(
-    () =>
-      `LABORATÓRIO DE HIDROSTÁTICA: Barragem: ${damType}, H=${damHeight}m, Largura Base=${liveResults.normalizedInputs.damBaseWidth}m, Largura Crista=${damCrestWidth}m, b=${damWidth}m, θ=${inclinationAngle}°, Nível Montante=${effectiveUpstreamLevel}m, Nível Jusante=${effectiveDownstreamLevel}m, Percolação=${hasPercolation ? 'SIM' : 'NÃO'}${hasMudLayer ? `, Lama=${effectiveMudHeight}m (ρ=${mudDensity} kg/m³)` : ''}`,
-    [
-      damType,
-      damHeight,
-      liveResults.normalizedInputs.damBaseWidth,
-      damCrestWidth,
-      damWidth,
-      inclinationAngle,
-      effectiveUpstreamLevel,
-      effectiveDownstreamLevel,
-      hasPercolation,
-      hasMudLayer,
-      effectiveMudHeight,
-      mudDensity,
-    ]
-  );
+  const contextString = useMemo(() => {
+    const presetTitle = activePresetKey && DAM_PRESETS[activePresetKey] ? DAM_PRESETS[activePresetKey].title : null;
+    const isAnalisado = Boolean(analyzedResults);
+    const activeRes = analyzedResults ?? liveResults;
+    const fd = activeRes.forceData;
+    const lados = identificarLadosHidraulicos(fd, effectiveUpstreamLevel, effectiveDownstreamLevel);
+    const isKgf = unitSystem === 'TECNICO_KGF';
+
+    const fmtForcePerM = (valN: number) =>
+      isKgf
+        ? `${(valN / gravity).toFixed(1)} kgf/m (${valN.toFixed(0)} N/m)`
+        : `${(valN / 1000).toFixed(2)} kN/m (${valN.toFixed(0)} N/m)`;
+
+    const headerParts = [
+      'Lab Hidrostática - Barragens',
+      presetTitle ? `Cenário: ${presetTitle}` : `Tipo: ${damType}`,
+      `Status: ${isAnalisado ? 'Analisado' : 'Aguardando Análise'}`,
+      `Unidades: ${isKgf ? 'Técnico (kgf/m)' : 'SI (N, kN, Pa)'}`,
+    ];
+
+    const geomParts = [
+      `Geometria: H=${damHeight}m, Base=${activeRes.normalizedInputs.damBaseWidth}m, Crista=${damCrestWidth}m, Largura longitudinal b=${damWidth}m, θ_esq=${fd.thetaUp.toFixed(2)}°, θ_dir=${fd.thetaDown.toFixed(2)}°, d_concreto=${concreteSpecificGravity}`,
+      damType === TipoBarragem.ARCO ? `R_arco=${archRadius}m` : '',
+    ].filter(Boolean);
+
+    const fluidDesc =
+      fluidKey === 'agua20C'
+        ? 'Água 20°C (ρ=997.96 kg/m³, γ=9790 N/m³)'
+        : `Água padrão (ρ=${density} kg/m³, γ=${(density * gravity).toFixed(1)} N/m³)`;
+
+    const sidesDesc = lados.temDoisLados && lados.jusante
+      ? `DISPOSIÇÃO: DOIS LADOS COM ÁGUA (faces opostas) | Montante (${lados.montante.ladoRotulo}, θ=${lados.montante.theta.toFixed(1)}°, nível=${lados.montante.nivelAgua.toFixed(2)}m, empurra ${lados.montante.sentidoTexto}) | Jusante (${lados.jusante.ladoRotulo}, θ=${lados.jusante.theta.toFixed(1)}°, nível=${lados.jusante.nivelAgua.toFixed(2)}m, empurra ${lados.jusante.sentidoTexto})`
+      : `DISPOSIÇÃO: ÁGUA EM UMA FACE | Montante (${lados.montante.ladoRotulo}, θ=${lados.montante.theta.toFixed(1)}°, nível=${lados.montante.nivelAgua.toFixed(2)}m, empurra ${lados.montante.sentidoTexto}) | Jusante: seco (0.00m)`;
+
+    const extrasDesc = [
+      `Fluido: ${fluidDesc}`,
+      `Camada de lama no fundo: ${hasMudLayer ? `SIM (h_lama=${effectiveMudHeight}m, ρ_lama=${mudDensity} kg/m³ sob a água)` : 'NÃO'}`,
+      `Percolação/Subpressão na base: ${hasPercolation ? `SIM (k_mont=${upliftFactorUp}, k_jus=${upliftFactorDown})` : 'NÃO'}`,
+    ];
+
+    if (!analyzedResults) {
+      return [...headerParts, ...geomParts, sidesDesc, ...extrasDesc, 'Resultados: Ainda não calculados (clique em Analisar para gerar os valores determinísticos).'].join(' | ');
+    }
+
+    const resParts: string[] = [];
+    const mont = lados.montante;
+    resParts.push(
+      `E_mont (${mont.ladoRotulo}): FR=${fmtForcePerM(mont.res.FR)}, FH=${fmtForcePerM(mont.res.FH)}, FV=${fmtForcePerM(mont.res.FV)}, s_CP=${mont.res.s_cp.toFixed(3)}m (desde a sup. livre ao longo da face), h_CP=${mont.res.h_cp.toFixed(3)}m, y_CP_base=${mont.res.y_cp.toFixed(3)}m, p_base=${(mont.res.p_bot / 1000).toFixed(2)} kPa`
+    );
+
+    if (mont.res.mudLayer) {
+      const m = mont.res.mudLayer;
+      resParts.push(
+        `Camadas Montante: Água acima h=${m.waterHeight.toFixed(2)}m -> F_água=${fmtForcePerM(m.F_water)} (y_CP=${m.y_cp_water.toFixed(3)}m); Lama h=${m.mudHeight.toFixed(2)}m -> F_lama=${fmtForcePerM(m.F_mud)} (y_CP=${m.y_cp_mud.toFixed(3)}m), p_interface=${(m.p_interface / 1000).toFixed(2)} kPa`
+      );
+    }
+
+    if (lados.temDoisLados && lados.jusante) {
+      const jus = lados.jusante;
+      resParts.push(
+        `E_jus (${jus.ladoRotulo}): FR=${fmtForcePerM(jus.res.FR)}, FH=${fmtForcePerM(jus.res.FH)}, FV=${fmtForcePerM(jus.res.FV)}, s_CP=${jus.res.s_cp.toFixed(3)}m, y_CP_base=${jus.res.y_cp.toFixed(3)}m`
+      );
+    }
+
+    const netDir = fd.FH_net >= 0 ? 'Esquerda→Direita' : 'Direita→Esquerda';
+    resParts.push(
+      `Resultante Líquida: FR_net=${fmtForcePerM(Math.abs(fd.FR_net))}, FH_net=${fmtForcePerM(Math.abs(fd.FH_net))} (${netDir}), FV_net=${fmtForcePerM(fd.FV_net)}, y_CP_liq=${fd.y_cp_net.toFixed(3)}m (do fundo)`
+    );
+
+    const st = analyzedResults.stabilityData;
+    if (st) {
+      if (st.isArchDam) {
+        resParts.push(`Efeito de Arco: Esforço circunferencial N=${fmtForcePerM(st.archThrust ?? 0)}`);
+      } else {
+        resParts.push(
+          `Estabilidade: W=${(st.weight / 1000).toFixed(2)} kN/m (x_CG=${st.x_cg.toFixed(2)}m), FS_tomb=${st.fs_tomb.toFixed(2)}, FS_desl=${st.fs_desl.toFixed(2)}, excentricidade e=${st.e.toFixed(3)}m`
+        );
+      }
+      if (st.analisePontoC) {
+        const pc = st.analisePontoC;
+        resParts.push(
+          `Análise Ponto C (b=${pc.larguraLongitudinal}m): F_R_total=${(pc.F_R_total / 1e6).toFixed(3)} MN, M_hidro_C=${(pc.M_hidro_C_total / 1e6).toFixed(3)} MN·m (${pc.sentidoMomentoHidro}), W_total=${(pc.W_total / 1e6).toFixed(3)} MN, M_W_C=${(pc.M_W_C_total / 1e6).toFixed(3)} MN·m, FS_tomb_sem_perc=${pc.fs_tomb_sem_percolacao.toFixed(2)}, U_total=${(pc.subpressao.U_total / 1e6).toFixed(3)} MN, M_U_C=${(pc.subpressao.M_U_C_total / 1e6).toFixed(3)} MN·m, FS_tomb_com_perc=${pc.fs_tomb_com_percolacao.toFixed(2)}`
+        );
+      }
+    }
+
+    return [...headerParts, ...geomParts, sidesDesc, ...extrasDesc, ...resParts].join(' | ');
+  }, [
+    activePresetKey,
+    analyzedResults,
+    liveResults,
+    unitSystem,
+    damType,
+    damHeight,
+    damCrestWidth,
+    damWidth,
+    concreteSpecificGravity,
+    archRadius,
+    fluidKey,
+    density,
+    gravity,
+    effectiveUpstreamLevel,
+    effectiveDownstreamLevel,
+    hasMudLayer,
+    effectiveMudHeight,
+    mudDensity,
+    hasPercolation,
+    upliftFactorUp,
+    upliftFactorDown,
+  ]);
 
   useEffect(() => {
     if (onContextUpdate) {

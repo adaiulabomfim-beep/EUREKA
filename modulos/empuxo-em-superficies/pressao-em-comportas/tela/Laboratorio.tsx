@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Maximize, AlertCircle, AlertTriangle } from 'lucide-react';
-import { FormaComporta, PosicaoDobradica, ModoPosicionamentoComporta, SistemaUnidades } from '../dominio/tipos';
+import {
+  FLUIDOS_PREDEFINIDOS,
+  FormaComporta,
+  PosicaoDobradica,
+  ModoPosicionamentoComporta,
+  SistemaUnidades,
+} from '../dominio/tipos';
 import { ConfiguracaoSimulacaoComporta } from '../dominio/configuracao';
 import { resolverGrauAberturaPercent, simularComportas } from '../calculos/simulador';
 import { getGateYBarTotal } from '../calculos/hidrostatica';
@@ -135,16 +141,160 @@ export const Laboratorio: React.FC<GatePressureLabProps> = ({ onContextUpdate })
     }
   };
 
-  useEffect(() => {
-      if (onContextUpdate) {
-          if (analyzedResults) {
-              const opInfo = analyzedResults.operacao
-                ? `Estado=${analyzedResults.operacao.estadoLabel} (${analyzedResults.operacao.grauAberturaPercent}%)`
-                : '';
-              onContextUpdate(`LABORATÓRIO DE HIDROSTÁTICA: Comporta: ${gateShape}, ${opInfo}, H=${gateHeight}m, Larg=${gateWidth}m, θ=${gateInclination}°, Força Hidrostática Referência: ${(analyzedResults.forceData.FR_net/1000).toFixed(2)} kN, CP ao longo da comporta: ${(analyzedResults.forceData.s_cp_net).toFixed(2)}m`);
-          }
+  const contextString = useMemo(() => {
+    const rad = ((gateInclination || 90) * Math.PI) / 180;
+    const sinTheta = Math.sin(rad);
+    const cosTheta = Math.cos(rad);
+    const deltaZ = gateHeight * sinTheta;
+    const deltaX = gateHeight * cosTheta;
+
+    const upFluidName = FLUIDOS_PREDEFINIDOS[upstreamFluidKey]?.nome || upstreamFluidKey;
+    const downFluidName = FLUIDOS_PREDEFINIDOS[downstreamFluidKey]?.nome || downstreamFluidKey;
+    const gammaUp = fluidoMontante.pesoEspecifico ?? density * gravity;
+    const gammaDown = fluidoJusante.pesoEspecifico ?? fluidoJusante.densidade * fluidoJusante.gravidade;
+
+    const ybarTotal = getGateYBarTotal(gateShape, gateHeight);
+    const hTopActual =
+      config.comporta.modoPosicionamento === ModoPosicionamentoComporta.Y_CG_DIRETO &&
+      config.comporta.y_cg_direto !== undefined
+        ? config.comporta.y_cg_direto * sinTheta - ybarTotal * sinTheta
+        : gateDepthFromCrest;
+    const yTop = upstreamLevel - hTopActual;
+    const yBot = Math.max(0, yTop - deltaZ);
+
+    const presetTitle = activePresetKey && PRESETS[activePresetKey] ? PRESETS[activePresetKey].title : 'Configuração personalizada';
+    const unitLabel = config.sistemaUnidades === SistemaUnidades.TECNICO_KGF ? 'Técnico (kgf, kgf/m²)' : 'SI (kN, kPa)';
+    const opSrc = analyzedResults?.operacao ?? liveResults.operacao;
+    const opInfo = opSrc
+      ? `${opSrc.estadoLabel} (${opSrc.grauAberturaPercent}% aberta, altura livre vertical=${opSrc.alturaLivreVertical.toFixed(2)} m)`
+      : 'Fechada (0%)';
+
+    const sidesDesc = hasDownstream
+      ? 'DOIS FLUIDOS EM FACES OPOSTAS da comporta (NÃO são camadas verticais sobrepostas): fluido de montante atua na face esquerda e fluido de jusante atua na face direita.'
+      : 'Fluido apenas na face esquerda (montante); face direita (jusante) seca/atmosférica.';
+
+    const upRes = analyzedResults?.forceData?.up;
+    const downRes = analyzedResults?.forceData?.down;
+
+    const fmtSideStats = (side: any) => {
+      if (!analyzedResults || !side || !(side.FR > 1e-6)) return '';
+      return `, A_molhada=${side.area.toFixed(3)} m², h_CG=${side.h_cg.toFixed(4)} m, Y_CG=${(side.Y_CG ?? 0).toFixed(4)} m, p_CG=${(side.p_cg / 1000).toFixed(3)} kPa, F_R=${(side.FR / 1000).toFixed(3)} kN (${(side.FR / gravity).toFixed(1)} kgf), s_CP(desde topo A)=${side.s_cp.toFixed(4)} m, Y_CP=${(side.Y_CP ?? 0).toFixed(4)} m, h_CP=${side.h_cp.toFixed(4)} m`;
+    };
+
+    const upFluidDesc =
+      `Face Esquerda (Montante): fluido=${upFluidName}, ρ_mont=${density} kg/m³, γ_mont=${gammaUp.toFixed(1)} N/m³, nível=${upstreamLevel.toFixed(3)} m${fmtSideStats(upRes)}`;
+
+    let downFluidDesc = 'Face Direita (Jusante): inativa (sem fluido).';
+    if (hasDownstream) {
+      const nivelJus = analyzedResults
+        ? (analyzedResults.hidraulica?.nivelJusanteEfetivo ?? downstreamLevel)
+        : downstreamLevel;
+      const eqHint = comporta.resolverProfundidadeRbZero
+        ? analyzedResults?.equilibrium?.h_jusante_eq !== undefined
+          ? ` (profundidade h calculada para R_B=0: ${analyzedResults.equilibrium.h_jusante_eq.toFixed(4)} m)`
+          : ` (incógnita h a determinar para R_B=0; valor no controle=${downstreamLevel.toFixed(3)} m)`
+        : '';
+      downFluidDesc =
+        `Face Direita (Jusante): fluido=${downFluidName}, ρ_jus=${fluidoJusante.densidade} kg/m³, γ_jus=${gammaDown.toFixed(1)} N/m³, nível=${nivelJus.toFixed(3)} m${eqHint}${fmtSideStats(downRes)}`;
+    }
+
+    const dW_calc =
+      comporta.bracoPesoHorizontal !== undefined && comporta.bracoPesoHorizontal > 0
+        ? comporta.bracoPesoHorizontal
+        : ybarTotal * cosTheta;
+    const weightDesc =
+      gateWeightEnabled && gateWeight > 0
+        ? `Peso próprio: ativo, massa m=${gateWeight} kg, W=m·g=${(gateWeight * gravity).toFixed(2)} N (${((gateWeight * gravity) / 1000).toFixed(4)} kN), vertical para baixo no CG (s_CG=${ybarTotal.toFixed(3)} m a partir do topo A, braço horizontal até A d_W=${dW_calc.toFixed(4)} m).`
+        : 'Peso próprio: desprezado / inativo.';
+
+    let supportDesc = 'Apoios/Vinculações: sem articulação ou tirante selecionado.';
+    if (comporta.apoioFundoLiso && hingePosition === PosicaoDobradica.TOP) {
+      supportDesc =
+        'Apoios/Vinculações: Articulação fixa no topo A à direita (reações Ax e Ay; ΣM_A = 0) e apoio sobre fundo horizontal liso na base B à esquerda (reação normal vertical para cima R_B; perda de contato em B implica R_B = 0). Convenção de momentos em A (anti-horário +): empuxo de montante na face esquerda e peso próprio W (CG à esquerda de A) atuam ambos no sentido anti-horário (+M_mont,A + M_W,A), equilibrados pelo empuxo de jusante na face direita e por R_B no sentido horário (-M_jus,A - R_B·Δx = 0).';
+    } else if (hasSmoothWallSupport && hingePosition !== PosicaoDobradica.NONE) {
+      supportDesc =
+        'Apoios/Vinculações: Articulação fixa na base B à esquerda (reações Bx e By; ΣM_B = 0) e apoio em parede vertical lisa no topo A à direita (sem atrito vertical; reação exclusivamente horizontal P para a esquerda, com braço vertical Δz até B).';
+    } else if (hingePosition === PosicaoDobradica.CENTER || comporta.eixoRotacaoCentral) {
+      supportDesc =
+        `Apoios/Vinculações: Eixo horizontal de rotação passando pelo centroide (diâmetro central a h_eixo=${(comporta.profundidadeEixo ?? (hTopActual + deltaZ / 2)).toFixed(2)} m).`;
+    } else if (hingePosition !== PosicaoDobradica.NONE) {
+      const hingeLabel = hingePosition === PosicaoDobradica.TOP ? 'topo (A)' : 'base (B)';
+      supportDesc = `Apoios/Vinculações: Articulação no ${hingeLabel}${hasTieRod ? `, com tirante em ${(tieRodPosRel * 100).toFixed(0)}% da comporta a ${tieRodAngle}°` : ''}.`;
+    }
+
+    let resultsDesc =
+      'Resultados do motor determinístico: AGUARDANDO ANÁLISE (o usuário ainda não clicou em Analisar ou alterou parâmetros após a última análise; não assuma resultados anteriores como válidos).';
+    if (analyzedResults) {
+      const eq = analyzedResults.equilibrium;
+      const fd = analyzedResults.forceData;
+      const frNet = fd.FR_net;
+      const netDir = Math.abs(frNet) < 1e-6 ? 'nula' : frNet > 0 ? 'esquerda → direita' : 'direita → esquerda';
+      if (eq?.apoioFundoAtivo) {
+        resultsDesc =
+          `Resultados do motor determinístico: h_eq(R_B=0)=${(eq.h_jusante_eq ?? 0).toFixed(4)} m (exibido ${((eq.h_jusante_eq ?? 0)).toFixed(3)} m), R_B=${((eq.R_B ?? 0) / 1000).toFixed(4)} kN, M_mont,A=${((eq.M_up_A ?? 0) / 1000).toFixed(4)} kN·m (${(eq.M_up_A ?? 0).toFixed(2)} N·m, anti-horário +), M_W,A=${((eq.M_W_A ?? 0) / 1000).toFixed(4)} kN·m (${(eq.M_W_A ?? 0).toFixed(2)} N·m, anti-horário +), M_jus,A=${((eq.M_down_A ?? 0) / 1000).toFixed(4)} kN·m (${(eq.M_down_A ?? 0).toFixed(2)} N·m, horário -), Ax=${((eq.Rx_hinge ?? 0) / 1000).toFixed(3)} kN, Ay=${((eq.Ry_hinge ?? 0) / 1000).toFixed(3)} kN, R_A=${((eq.R_hinge ?? 0) / 1000).toFixed(3)} kN, F_R,líq=${(Math.abs(frNet) / 1000).toFixed(3)} kN (${netDir}).`;
+      } else if (eq?.apoioParedeAtivo) {
+        resultsDesc =
+          `Resultados do motor determinístico: F_R=${(Math.abs(frNet) / 1000).toFixed(3)} kN (${netDir}), s_CP(desde topo A)=${fd.s_cp_net.toFixed(4)} m, s_CP(desde base B)=${(eq.d_cp_hinge ?? 0).toFixed(4)} m, P_apoio(A)=${((eq.P_apoio ?? 0) / 1000).toFixed(3)} kN, Bx=${((eq.Rx_hinge ?? 0) / 1000).toFixed(3)} kN, By=${((eq.Ry_hinge ?? 0) / 1000).toFixed(3)} kN, R_B=${((eq.R_hinge ?? 0) / 1000).toFixed(3)} kN.`;
+      } else if (eq?.eixoCentralAtivo) {
+        resultsDesc =
+          `Resultados do motor determinístico: F_R=${(Math.abs(frNet) / 1000).toFixed(3)} kN, excentricidade e=${(eq.excentricidadeEixo ?? 0).toFixed(4)} m, M_hidrostático=${((eq.M_hidrostatico_eixo ?? 0) / 1000).toFixed(3)} kN·m, M_abertura=${((eq.M_abertura_eixo ?? 0) / 1000).toFixed(3)} kN·m.`;
+      } else {
+        resultsDesc =
+          `Resultados do motor determinístico: F_R,líq=${(Math.abs(frNet) / 1000).toFixed(3)} kN (${netDir}), s_CP_líq(desde topo)=${fd.s_cp_net.toFixed(4)} m${eq && hingePosition !== PosicaoDobradica.NONE ? `, M_articulação=${(eq.M_hinge / 1000).toFixed(3)} kN·m` : ''}${hasTieRod && eq ? `, F_tirante=${(eq.F_tie / 1000).toFixed(3)} kN` : ''}.`;
       }
-  }, [analyzedResults, onContextUpdate, gateHeight, gateWidth, gateInclination, gateShape, upstreamLevel, downstreamLevel]);
+    }
+
+    const slopeDesc =
+      gateInclination < 89.99
+        ? `inclinação θ=${gateInclination}° com a horizontal (topo A à direita, base B à esquerda por Δx=${deltaX.toFixed(4)} m)`
+        : `inclinação θ=90° (vertical)`;
+
+    return [
+      `MÓDULO: Comportas Planas | Cenário: ${presetTitle} | Status: ${analyzedResults ? 'Analisado' : 'Aguardando Análise'} | Sistema de Unidades: ${unitLabel}`,
+      `Geometria da comporta: forma=${gateShape}, largura b=${gateWidth} m, comprimento inclinado L=${gateHeight} m (ao longo da comporta, NÃO confundir com desnível vertical), ${slopeDesc}, desnível vertical Δz=L·sen(θ)=${deltaZ.toFixed(4)} m, projeção horizontal Δx=L·cos(θ)=${deltaX.toFixed(4)} m, h_topo=${hTopActual.toFixed(4)} m, cota topo y_topo=${yTop.toFixed(4)} m, cota base y_bot=${yBot.toFixed(4)} m, Operação=${opInfo}`,
+      `Disposição dos fluidos: ${sidesDesc}`,
+      upFluidDesc,
+      downFluidDesc,
+      weightDesc,
+      supportDesc,
+      resultsDesc,
+    ].join(' | ');
+  }, [
+    activePresetKey,
+    analyzedResults,
+    comporta,
+    config.comporta.modoPosicionamento,
+    config.comporta.y_cg_direto,
+    config.sistemaUnidades,
+    density,
+    downstreamFluidKey,
+    downstreamLevel,
+    fluidoJusante,
+    fluidoMontante,
+    gateDepthFromCrest,
+    gateHeight,
+    gateInclination,
+    gateShape,
+    gateWeight,
+    gateWeightEnabled,
+    gateWidth,
+    gravity,
+    hasDownstream,
+    hasSmoothWallSupport,
+    hasTieRod,
+    hingePosition,
+    liveResults.operacao,
+    tieRodAngle,
+    tieRodPosRel,
+    upstreamFluidKey,
+    upstreamLevel,
+  ]);
+
+  useEffect(() => {
+    if (onContextUpdate) {
+      onContextUpdate(contextString);
+    }
+  }, [contextString, onContextUpdate]);
 
   // Handle Dimensions based on shape
   const handleHeightChange = (val: number) => {

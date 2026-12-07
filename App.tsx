@@ -26,6 +26,13 @@ const App: React.FC = () => {
     orientacao: string;
   } | null>(null);
 
+  const handleSelectMode = (mode: SimulationMode) => {
+    if (mode !== currentMode) {
+      setSimulationContext('');
+      setCurrentMode(mode);
+    }
+  };
+
   useEffect(() => {
     setNumHistorico(obterHistorico().length);
     const handleAtualizado = (e: any) => {
@@ -102,7 +109,7 @@ const App: React.FC = () => {
                 <div className="flex justify-between items-center py-2">
                   <nav id="tour-nav-modos" data-tour="nav-modos" className="flex space-x-2 overflow-x-auto custom-scrollbar pr-4" aria-label="Tabs">
                     <button
-                      onClick={() => setCurrentMode(SimulationMode.IMMERSED_BODIES)}
+                      onClick={() => handleSelectMode(SimulationMode.IMMERSED_BODIES)}
                     className={`
                       flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-widest transition-all duration-300 whitespace-nowrap
                       ${
@@ -117,7 +124,7 @@ const App: React.FC = () => {
                   </button>
 
                   <button
-                    onClick={() => setCurrentMode(SimulationMode.DAM_HYDROLOGY)}
+                    onClick={() => handleSelectMode(SimulationMode.DAM_HYDROLOGY)}
                     className={`
                       flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-widest transition-all duration-300 whitespace-nowrap
                       ${
@@ -132,7 +139,7 @@ const App: React.FC = () => {
                   </button>
 
                   <button
-                    onClick={() => setCurrentMode(SimulationMode.GATE_PRESSURE)}
+                    onClick={() => handleSelectMode(SimulationMode.GATE_PRESSURE)}
                     className={`
                       flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-widest transition-all duration-300 whitespace-nowrap
                       ${
@@ -147,7 +154,7 @@ const App: React.FC = () => {
                   </button>
 
                   <button
-                    onClick={() => setCurrentMode(SimulationMode.THEORY)}
+                    onClick={() => handleSelectMode(SimulationMode.THEORY)}
                     className={`
                       flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-widest transition-all duration-300 whitespace-nowrap
                       ${
