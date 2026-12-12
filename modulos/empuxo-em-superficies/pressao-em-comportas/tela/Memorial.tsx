@@ -1223,11 +1223,10 @@ export const Memorial: React.FC<MemorialProps> = ({
             </div>
           </section>
 
-          {/* 4. FORÇA RESULTANTE (EMPUXO) */}
+          {/* 4. FORÇA HIDROSTÁTICA RESULTANTE */}
           <section>
             <h4 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-              <div className="w-6 h-px bg-indigo-300 dark:bg-indigo-700"></div> 4. Força Hidrostática Resultante
-              (Empuxo <MathTex tex="F_R" />){' '}
+              <div className="w-6 h-px bg-indigo-300 dark:bg-indigo-700"></div> 4. Força Hidrostática Resultante (<MathTex tex="F_R" />){' '}
               <div className="flex-1 h-px bg-slate-100 dark:bg-slate-800"></div>
             </h4>
             <div className="flex flex-col gap-0 bg-white dark:bg-slate-900/90 shadow-sm p-6 rounded-2xl border border-slate-100 dark:border-slate-800">
@@ -1268,7 +1267,7 @@ export const Memorial: React.FC<MemorialProps> = ({
                     theme="indigo"
                     label={
                       <>
-                        Força Resultante Líquida (<MathTex tex="F_R / E" />)
+                        Força Resultante Líquida (<MathTex tex="F_R" />)
                       </>
                     }
                     symbol={<MathTex tex="F_R" />}
@@ -1284,7 +1283,7 @@ export const Memorial: React.FC<MemorialProps> = ({
                   theme="indigo"
                   label={
                     <>
-                      Força Resultante (<MathTex tex="F_R / E" />)
+                      Força Resultante (<MathTex tex="F_R" />)
                     </>
                   }
                   symbol={<MathTex tex="F_R" />}
@@ -1442,7 +1441,7 @@ export const Memorial: React.FC<MemorialProps> = ({
                         theme="purple"
                         label={
                           <>
-                            Braço do Empuxo em Relação à Articulação B (<MathTex tex="s_{\text{CP}}" />)
+                            Braço da Força Hidrostática em Relação à Articulação B (<MathTex tex="s_{\text{CP}}" />)
                           </>
                         }
                         symbol={<MathTex tex="s_{\text{CP}}" />}

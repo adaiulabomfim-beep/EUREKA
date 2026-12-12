@@ -13,7 +13,8 @@ import { PainelHistorico } from './interface/PainelHistorico';
 import { obterHistorico, EVENTO_HISTORICO_ATUALIZADO } from './interface/historicoGerenciador';
 import { SeletorTema } from './interface/SeletorTema';
 import { validarExportacaoAtividadeAprendizagem } from './src/utils/exportacao/validarAtividadeAprendizagem';
-// Remove the unused import
+import { ModalPrivacidadeESobre, AbaModalInstitucional } from './interface/ModalPrivacidadeESobre';
+import { usuarioAceitouTermo } from './interface/termoCiencia';
 
 const App: React.FC = () => {
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -21,10 +22,19 @@ const App: React.FC = () => {
   const [simulationContext, setSimulationContext] = useState<string>('');
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [numHistorico, setNumHistorico] = useState<number>(0);
+  const [infoModal, setInfoModal] = useState<{
+    isOpen: boolean;
+    tab: AbaModalInstitucional;
+  }>({ isOpen: false, tab: 'sobre' });
   const [blockedActivityModal, setBlockedActivityModal] = useState<{
     titulo: string;
     orientacao: string;
   } | null>(null);
+
+  const handleStartPlatform = () => {
+    if (!usuarioAceitouTermo()) return;
+    setHasStarted(true);
+  };
 
   const handleSelectMode = (mode: SimulationMode) => {
     if (mode !== currentMode) {
@@ -59,7 +69,10 @@ const App: React.FC = () => {
       <AnimatePresence mode="wait">
         {!hasStarted ? (
           <motion.div key="landing" exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.5 }}>
-            <PaginaInicial onStart={() => setHasStarted(true)} />
+            <PaginaInicial
+              onStart={handleStartPlatform}
+              onOpenInfo={(tab) => setInfoModal({ isOpen: true, tab })}
+            />
           </motion.div>
         ) : (
           <motion.div
@@ -301,10 +314,26 @@ const App: React.FC = () => {
             </main>
 
             {/* Global Footer */}
-            <footer className="w-full py-1.5 text-center mt-auto opacity-70 shrink-0">
-              <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.3em] font-bold text-slate-400 dark:text-slate-500">
+            <footer className="w-full py-1.5 px-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center mt-auto shrink-0">
+              <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-slate-400 dark:text-slate-500">
                 DESENVOLVIDO POR <span className="text-slate-500 dark:text-slate-400">ADAIULA FERRAZ</span>
               </p>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 text-xs">·</span>
+              <button
+                type="button"
+                onClick={() => setInfoModal({ isOpen: true, tab: 'sobre' })}
+                className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
+              >
+                Sobre o EUREKA e uso de IA
+              </button>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 text-xs">·</span>
+              <button
+                type="button"
+                onClick={() => setInfoModal({ isOpen: true, tab: 'privacidade' })}
+                className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
+              >
+                Política de Privacidade e Dados
+              </button>
             </footer>
 
             {/* Quick Floating Tab for History on Right Side */}
@@ -330,7 +359,10 @@ const App: React.FC = () => {
             />
 
             {/* AI ChatBot Overlay */}
-            <ChatBot simulationContext={simulationContext} />
+            <ChatBot
+              simulationContext={simulationContext}
+              onOpenPrivacy={() => setInfoModal({ isOpen: true, tab: 'privacidade' })}
+            />
 
             {/* Alerta de bloqueio exclusivo para Atividade de Aprendizagem */}
             <AnimatePresence>
@@ -395,6 +427,12 @@ const App: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ModalPrivacidadeESobre
+        isOpen={infoModal.isOpen}
+        initialTab={infoModal.tab}
+        onClose={() => setInfoModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </>
   );
 };

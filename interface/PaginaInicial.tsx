@@ -1,13 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import { motion } from "motion/react";
 import { Play, Waves, ShieldCheck, Zap } from "lucide-react";
-import { LogoEureka } from "../src/components/ui/LogoEureka";
+import {
+  TEXTO_TERMO_CIENCIA,
+  registrarAceiteTermo,
+} from "./termoCiencia";
+import type { AbaModalInstitucional } from "./ModalPrivacidadeESobre";
 
 interface LandingPageProps {
   onStart: () => void;
+  onOpenInfo?: (tab: AbaModalInstitucional) => void;
 }
 
-// >>> TROQUE AQUI PELO NOME DO PROFESSOR ORIENTADOR <<<
 const PROFESSOR_ORIENTADOR = "PROF. DAVI SANTIAGO AQUINO";
 
 const BUBBLES = [
@@ -27,13 +31,23 @@ const BUBBLES = [
   { left: "93%", size: 2, duration: 8, delay: 6.5 },
 ] as const;
 
-export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
+export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart, onOpenInfo }) => {
+  const [aceiteMarcado, setAceiteMarcado] = useState<boolean>(false);
+  const [modalTermoAberto, setModalTermoAberto] = useState<boolean>(false);
+
+  const podeIniciar = aceiteMarcado;
+
+  const handleIniciarClick = () => {
+    if (!podeIniciar) return;
+    registrarAceiteTermo();
+    onStart();
+  };
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col relative font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900 bg-gradient-to-b from-slate-50 via-slate-100 to-blue-50">
+    <div className="min-h-screen overflow-x-hidden overflow-y-auto flex flex-col relative font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900 bg-gradient-to-b from-slate-50 via-slate-100 to-blue-50">
       <style>{`
         html, body, #root {
-          height: 100%;
-          overflow: hidden;
+          min-height: 100%;
         }
 
         @keyframes waveMoveA { 
@@ -153,7 +167,6 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
 
       {/* TOPBAR */}
       <header className="relative z-30 w-full px-10 py-6 flex justify-between items-start bg-white/40 backdrop-blur-sm border-b border-blue-100/20">
-        {/* Esquerda */}
         <div className="flex flex-col gap-1">
           <div className="text-[10px] font-bold uppercase tracking-[0.4em] text-slate-500">
             IFBA <span className="mx-2 text-slate-300">•</span> ENGENHARIA CIVIL
@@ -163,7 +176,6 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
           </div>
         </div>
 
-        {/* Direita */}
         <div className="flex flex-col gap-1 text-right">
           <div className="text-[10px] font-bold uppercase tracking-[0.4em] text-slate-500">
             FENÔMENOS DE TRANSPORTE
@@ -183,9 +195,8 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
         >
           <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-blue-400 via-cyan-400 to-blue-500" />
 
-          {/* Refinamento do grid interno */}
-          <div className="pt-14 pb-12 px-12 text-center flex flex-col items-center">
-            {/* TÍTULO (mais alto e mais leve) */}
+          <div className="pt-10 pb-9 px-6 sm:px-10 text-center flex flex-col items-center">
+            {/* TÍTULO */}
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0, scale: [1, 1.01, 1] }}
@@ -194,12 +205,11 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
                 y: { delay: 0.15, duration: 0.7 },
                 scale: { duration: 6, repeat: Infinity, ease: "easeInOut" },
               }}
-              className="flex items-center gap-2 mb-3"
+              className="flex items-center gap-2 mb-2.5"
             >
-              {/* Gradiente ainda mais claro */}
               <h1
                 className="
-                  text-6xl font-black tracking-tight
+                  text-5xl sm:text-6xl font-black tracking-tight
                   bg-clip-text text-transparent
                   bg-gradient-to-r
                   from-blue-500
@@ -211,7 +221,6 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
                 EUREKA
               </h1>
 
-              {/* Exclamação + gota */}
               <div className="flex flex-col items-center justify-center h-[3.8rem] pt-1">
                 <div className="w-2.5 h-10 bg-blue-500 rounded-sm mb-1.5" />
                 <motion.div
@@ -222,50 +231,72 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
               </div>
             </motion.div>
 
-            <p className="text-sm font-medium tracking-[0.12em] text-slate-600 mb-8">
+            <p className="text-sm font-medium tracking-[0.12em] text-slate-600 mb-5">
               Laboratório Virtual de Hidrostática e Empuxo
             </p>
 
-            <div className="w-24 h-[1px] bg-slate-100 mb-10" />
+            <div className="w-24 h-[1px] bg-slate-100 mb-6" />
 
-            {/* BOTÃO (mais bem enquadrado no centro do card) */}
+            {/* BOTÃO INICIAR SIMULAÇÃO */}
             <motion.div
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.25, duration: 0.55 }}
-              className="mb-12"
+              className="mb-4 flex flex-col items-center gap-2"
             >
               <button
-                onClick={onStart}
-                className="
+                type="button"
+                onClick={handleIniciarClick}
+                disabled={!podeIniciar}
+                aria-disabled={!podeIniciar}
+                className={`
                   group relative
                   flex items-center justify-center gap-3
                   min-w-[280px]
-                  bg-gradient-to-br from-blue-600 to-blue-500
-                  hover:from-blue-700 hover:to-blue-600
-                  text-white
-                  px-12 py-4
+                  px-10 py-4
                   rounded-2xl
                   font-bold text-xs
                   tracking-[0.22em] uppercase
                   transition-all duration-300
-                  active:scale-95
-                  shadow-lg shadow-blue-500/20
-                  hover:shadow-blue-600/40
-                  hover:saturate-[1.1]
-                "
+                  ${
+                    podeIniciar
+                      ? "bg-gradient-to-br from-blue-600 to-blue-500 hover:from-blue-700 hover:to-blue-600 text-white active:scale-95 shadow-lg shadow-blue-500/20 hover:shadow-blue-600/40 hover:saturate-[1.1] cursor-pointer"
+                      : "bg-slate-200 text-slate-500 cursor-not-allowed shadow-none"
+                  }
+                `}
               >
                 INICIAR SIMULAÇÃO
                 <Play className="w-3.5 h-3.5 fill-current group-hover:translate-x-1 transition-transform duration-300" />
               </button>
             </motion.div>
 
+            {/* CHECKBOX E LINK ABAIXO DO BOTÃO */}
+            <div className="mb-7 flex flex-col items-center gap-1.5">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={aceiteMarcado}
+                  onChange={(e) => setAceiteMarcado(e.target.checked)}
+                  aria-label="Li e concordo com o Termo de Ciência e Aceite"
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-500/40 cursor-pointer accent-blue-600"
+                />
+                <span>Li e concordo com o Termo de Ciência e Aceite.</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setModalTermoAberto(true)}
+                className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline transition-colors cursor-pointer"
+              >
+                Ler termo completo
+              </button>
+            </div>
+
             {/* BADGES */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.35, duration: 0.7 }}
-              className="flex justify-center gap-6 mb-10"
+              className="flex flex-wrap justify-center gap-3 sm:gap-5 mb-6"
             >
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50/60 border border-blue-100/50 backdrop-blur-sm">
                 <Waves className="w-3.5 h-3.5 text-blue-500" />
@@ -300,16 +331,77 @@ export const PaginaInicial: React.FC<LandingPageProps> = ({ onStart }) => {
       </main>
 
       {/* FOOTER */}
-      <footer className="relative z-20 w-full py-10 text-center">
+      <footer className="relative z-20 w-full py-5 px-4 text-center flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.55, duration: 0.9 }}
-          className="text-[9px] font-bold uppercase tracking-[0.4em] text-slate-400/60"
+          className="text-[9px] font-bold uppercase tracking-[0.35em] text-slate-500/80"
         >
-          DESENVOLVIDO POR <span className="text-slate-500">ADAIULA FERRAZ</span>
+          DESENVOLVIDO POR <span className="text-slate-600">ADAIULA FERRAZ</span>
         </motion.p>
+        <span aria-hidden="true" className="text-slate-400/70 text-xs">·</span>
+        <button
+          type="button"
+          onClick={() => onOpenInfo?.("sobre")}
+          className="text-[11px] font-semibold text-slate-600 hover:text-blue-700 hover:underline transition-colors cursor-pointer"
+        >
+          Sobre o EUREKA e uso de IA
+        </button>
+        <span aria-hidden="true" className="text-slate-400/70 text-xs">·</span>
+        <button
+          type="button"
+          onClick={() => onOpenInfo?.("privacidade")}
+          className="text-[11px] font-semibold text-slate-600 hover:text-blue-700 hover:underline transition-colors cursor-pointer"
+        >
+          Política de Privacidade e Dados
+        </button>
       </footer>
+
+      {/* JANELA MODAL DO TERMO DE CIÊNCIA E ACEITE */}
+      {modalTermoAberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+              <h3 className="text-base font-black uppercase text-slate-800 tracking-wider">
+                Termo de Ciência e Aceite
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalTermoAberto(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold text-lg px-2 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto pr-1 text-left text-xs leading-relaxed text-slate-600 space-y-3">
+              <p>{TEXTO_TERMO_CIENCIA}</p>
+            </div>
+
+            <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTermoAberto(false);
+                  onOpenInfo?.("privacidade");
+                }}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 underline cursor-pointer"
+              >
+                Política de Privacidade e Dados
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setModalTermoAberto(false)}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider cursor-pointer shadow-sm transition-colors"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

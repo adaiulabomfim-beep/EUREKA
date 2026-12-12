@@ -41,15 +41,17 @@ export const formatarDadosSimulacao = (simulacao) => {
   const gammaCorpo = Number(simulacao.pesoEspecificoCorpo) || (objDes * 9.81);
 
   if (simulacao.inverseSpecificWeightMode) {
-    statusTexto = `Corpo totalmente imerso sob sustentação (P = ${formatNumber(peso)} N > E = ${formatNumber(empuxo)} N), resultando em peso específico médio γ_c = ${formatNumber(gammaCorpo, 0, 0)} N/m³.`;
+    statusTexto = `Corpo totalmente imerso sob sustentação (P = ${formatNumber(peso)} N > E = ${formatNumber(empuxo)} N), resultando em peso específico médio do corpo igual a ${formatNumber(gammaCorpo, 0, 0)} N/m³.`;
   }
+
+  const gravidadeNum = Number(simulacao.gravidade) || 9.81;
 
   return {
     ...simulacao,
     densidadeFluido: fluidoDes,
     geometriaNome: geoNome,
     densidadeObjetoFmt: `${formatNumber(objDes,0,0)} kg/m³`,
-    densidadeFluidoFmt: `${formatNumber(fluidoDes,0,0)} kg/m³`,
+    densidadeFluidoFmt: `${formatNumber(fluidoDes,0,2)} kg/m³`,
     pesoEspecificoFluidoNum: gammaFluido,
     pesoEspecificoFluidoFmt: `${formatNumber(gammaFluido, 0, 0)} N/m³`,
     pesoEspecificoCorpoNum: gammaCorpo,
@@ -62,7 +64,8 @@ export const formatarDadosSimulacao = (simulacao) => {
     volumeDeslocadoFmt: `${formatNumber(volDesl, simulacao.inverseSpecificWeightMode ? 5 : 4, simulacao.inverseSpecificWeightMode ? 5 : 4)} m³`,
     pesoAparenteNum: pesoAp,
     pesoAparenteFmt: `${formatNumber(pesoAp)} N`,
-    gravidade: "9,81 m/s²",
+    gravidadeNum,
+    gravidade: `${formatNumber(gravidadeNum, 2, 2)} m/s²`,
     statusFisico: statusTexto
   };
 };
@@ -78,10 +81,10 @@ const PARAMETER_LABELS = {
   nivelMontante: 'Nível de água a montante',
   nivelJusante: 'Nível de água a jusante',
   alturaLama: 'Altura da lama',
-  densidadeLama: 'Densidade da lama',
+  densidadeLama: 'Massa específica da lama',
   geometriaObjeto: 'Geometria do objeto',
   densidadeObjeto: 'Densidade do objeto',
-  densidadeFluido: 'Densidade do fluido',
+  densidadeFluido: 'Massa específica do fluido',
   gravidade: 'Aceleração da gravidade',
   nivelAguaMontante: 'Nível de água a montante',
   alturaSubmersa: 'Altura submersa',
@@ -142,12 +145,22 @@ export const obterDimensoesLimpas = (dados) => {
   } else {
       Object.entries(dim).forEach(([k, v]) => {
          const isCm = k.includes('(cm)');
+         const isAngle = k.includes('(°)') || /inclinacao|inclinação|angulo|ângulo/i.test(k);
+         const isDensity = /densidade|massa\s*espec[ií]fica|kg\/m/i.test(k);
          const cleanKey = k.replace(/\s*\(.*?\)\s*/, '');
          const finalVal = isCm ? (v / 100) : v;
+         let formattedValue;
+         if (isAngle) {
+           formattedValue = `${Number(finalVal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}°`;
+         } else if (isDensity) {
+           formattedValue = `${Number(finalVal).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} kg/m³`;
+         } else {
+           formattedValue = formatMetersFn(finalVal);
+         }
          results.push({
            key: cleanKey,
            label: traduzirRotuloParametro(k),
-           value: formatMetersFn(finalVal),
+           value: formattedValue,
          }); 
       });
   }

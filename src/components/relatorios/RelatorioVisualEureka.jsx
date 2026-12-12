@@ -279,11 +279,17 @@ const fmtBr = (valor, min = 2, max = 2) =>
   });
 
 const paginarConteudoContinuo = ({
+  qualitativeParagraphs = [],
+  qualitativeIsContinuation = false,
   memorialSteps,
   theoryConcepts,
   measuredHeights = {},
   pageBudget = 932,
 }) => {
+  const hQualHeader = measuredHeights['header-qual'] ?? 44;
+  const hQualCardChrome = 46;
+  const hQualParaGap = 6;
+  const hSectionGap = 10;
   const hMemHeader = measuredHeights['header-memorial'] ?? 46;
   const hMemCardChrome = 10;
   const hUnanalyzed = measuredHeights['memorial-unanalyzed'] ?? 108;
@@ -292,26 +298,62 @@ const paginarConteudoContinuo = ({
   const hTheoryCardGap = 8;
 
   const pages = [];
-  let page = { memorial: null, theory: null };
+  let page = { qualitative: null, memorial: null, theory: null };
   let used = 0;
+  let qualStarted = Boolean(qualitativeIsContinuation);
   let memorialStarted = false;
   let theoryStarted = false;
 
   const commitPage = () => {
-    if (page.memorial || page.theory) {
+    if (page.qualitative || page.memorial || page.theory) {
       pages.push(page);
     }
-    page = { memorial: null, theory: null };
+    page = { qualitative: null, memorial: null, theory: null };
     used = 0;
   };
 
+  if (Array.isArray(qualitativeParagraphs) && qualitativeParagraphs.length > 0) {
+    qualitativeParagraphs.forEach((para) => {
+      const pH = measuredHeights[`qual-p-${para.id}`] ?? para.estimatedHeight ?? 58;
+
+      if (!page.qualitative) {
+        const openCost = hQualHeader + hQualCardChrome + pH;
+        if (used > 0 && used + openCost > pageBudget) {
+          commitPage();
+        }
+        page.qualitative = {
+          isContinuation: qualStarted,
+          paragraphs: [para],
+        };
+        used += hQualHeader + hQualCardChrome + pH;
+        qualStarted = true;
+      } else if (used + hQualParaGap + pH > pageBudget) {
+        commitPage();
+        page.qualitative = {
+          isContinuation: true,
+          paragraphs: [para],
+        };
+        used += hQualHeader + hQualCardChrome + pH;
+      } else {
+        page.qualitative.paragraphs.push(para);
+        used += hQualParaGap + pH;
+      }
+    });
+  }
+
   if (memorialSteps === null) {
+    const gapBefore = page.qualitative ? hSectionGap : 0;
+    const openCost = gapBefore + hMemHeader + hUnanalyzed;
+    if (used > 0 && used + openCost > pageBudget) {
+      commitPage();
+    }
+    const appliedGap = page.qualitative ? hSectionGap : 0;
     page.memorial = {
       isContinuation: false,
       steps: [],
       showUnanalyzedNotice: true,
     };
-    used += hMemHeader + hUnanalyzed;
+    used += appliedGap + hMemHeader + hUnanalyzed;
     memorialStarted = true;
   } else if (Array.isArray(memorialSteps)) {
     memorialSteps.forEach((step) => {
@@ -320,16 +362,18 @@ const paginarConteudoContinuo = ({
       const stepH = measuredHeights[id] ?? fallbackH;
 
       if (!page.memorial) {
-        const openCost = hMemHeader + hMemCardChrome + stepH;
+        const gapBefore = page.qualitative ? hSectionGap : 0;
+        const openCost = gapBefore + hMemHeader + hMemCardChrome + stepH;
         if (used > 0 && used + openCost > pageBudget) {
           commitPage();
         }
+        const appliedGap = page.qualitative ? hSectionGap : 0;
         page.memorial = {
           isContinuation: memorialStarted,
           steps: [step],
           showUnanalyzedNotice: false,
         };
-        used += hMemHeader + hMemCardChrome + stepH;
+        used += appliedGap + hMemHeader + hMemCardChrome + stepH;
         memorialStarted = true;
       } else if (used + stepH > pageBudget) {
         commitPage();
@@ -353,14 +397,14 @@ const paginarConteudoContinuo = ({
       const cardH = measuredHeights[id] ?? fallbackH;
 
       if (!page.theory) {
-        const gapBefore = page.memorial ? hTheoryGapBefore : 0;
+        const gapBefore = page.memorial || page.qualitative ? hTheoryGapBefore : 0;
         const openCost = gapBefore + hTheoryHeader + cardH;
 
-        if ((page.memorial || used > 0) && used + openCost > pageBudget) {
+        if ((page.memorial || page.qualitative || used > 0) && used + openCost > pageBudget) {
           commitPage();
         }
 
-        const appliedGap = page.memorial ? hTheoryGapBefore : 0;
+        const appliedGap = page.memorial || page.qualitative ? hTheoryGapBefore : 0;
         page.theory = {
           isContinuation: theoryStarted,
           concepts: [concept],
@@ -384,7 +428,7 @@ const paginarConteudoContinuo = ({
     });
   }
 
-  if (page.memorial || page.theory) {
+  if (page.qualitative || page.memorial || page.theory) {
     pages.push(page);
   }
 
@@ -393,6 +437,7 @@ const paginarConteudoContinuo = ({
     const lastPage = pages[pages.length - 1];
     const prevPage = pages[pages.length - 2];
     if (
+      !lastPage.qualitative &&
       !lastPage.memorial &&
       lastPage.theory &&
       lastPage.theory.concepts.length === 1 &&
@@ -407,23 +452,27 @@ const paginarConteudoContinuo = ({
   return pages;
 };
 
-const signatureOfPages = (pages) =>
+const signatureOfPages = (pages, qualPage1Count = 0) =>
+  `Q1:${qualPage1Count}||` +
   pages
     .map((p) => {
+      const q = p.qualitative
+        ? `Q:${p.qualitative.paragraphs.map((item) => item.id).join(',')}`
+        : '';
       const m = p.memorial
         ? p.memorial.showUnanalyzedNotice
           ? 'M:N'
           : `M:${p.memorial.steps.map((s) => s.number).join(',')}`
         : '';
       const t = p.theory ? `T:${p.theory.concepts.map((c) => c.number).join(',')}` : '';
-      return `${m}|${t}`;
+      return `${q}|${m}|${t}`;
     })
     .join('/');
 
 const formatarUnidadeTexto = (valor) => {
   const txt = String(valor ?? '');
   if (!txt) return txt;
-  const parts = txt.split(/(kg\/m³|N\/m³|kgf\/m³|kgf\/m²|m\/s²|m³|m²|m⁴)/g);
+  const parts = txt.split(/(kg\/m³|N\/m³|kgf\/m³|kgf\/m²|m\/s²|m³|m²|m⁴|R_B)/g);
   if (parts.length === 1) return txt;
   return (
     <>
@@ -436,6 +485,7 @@ const formatarUnidadeTexto = (valor) => {
         if (part === 'm³') return <MathTex key={idx} tex="\text{m}^3" />;
         if (part === 'm²') return <MathTex key={idx} tex="\text{m}^2" />;
         if (part === 'm⁴') return <MathTex key={idx} tex="\text{m}^4" />;
+        if (part === 'R_B') return <MathTex key={idx} tex="R_B" />;
         return <React.Fragment key={idx}>{part}</React.Fragment>;
       })}
     </>
@@ -458,15 +508,30 @@ const renderDataRowLabelEureka = (label, idx) => {
     if (label.includes('(h):')) {
       return <>Altura submersa (<MathTex tex="h" />):</>;
     }
+    if (label === 'Comprimento (L):') {
+      return <>Comprimento (<MathTex tex="L" />):</>;
+    }
+    if (label.includes('(m):') && label.toLowerCase().includes('massa')) {
+      return <>Massa da comporta (<MathTex tex="m" />):</>;
+    }
+    if (label.includes('(W):')) {
+      return <>Peso próprio (<MathTex tex="W" />):</>;
+    }
     return label;
   }
-  if (idx > 0 && React.isValidElement(label)) {
+  if (idx >= 0 && React.isValidElement(label)) {
     const str = extractReactText(label).toLowerCase();
     if (str.includes('densidade do objeto')) {
       return <>Densidade do objeto (<MathTex tex="\rho_o" />):</>;
     }
-    if (str.includes('densidade do fluido')) {
-      return <>Densidade do fluido (<MathTex tex="\rho_f" />):</>;
+    if (str.includes('massa específica - fluido 1')) {
+      return <>Massa específica - Fluido 1 (<MathTex tex="\rho_1" />):</>;
+    }
+    if (str.includes('massa específica - fluido 2')) {
+      return <>Massa específica - Fluido 2 (<MathTex tex="\rho_2" />):</>;
+    }
+    if (str.includes('massa específica do fluido') || str.includes('densidade do fluido')) {
+      return <>Massa específica do fluido (<MathTex tex="\rho_f" />):</>;
     }
   }
   return label;
@@ -529,51 +594,141 @@ export const RelatorioVisualEureka = ({
   const volSubNumGlobal = parseNumero(volumeSubmersoCorrigido) || 0;
   const hSubNumGlobal = parseNumero(alturaSubmersa) || 0;
 
-  const analiseQualitativa = () => {
+  const getAnaliseQualitativaParagraphs = () => {
     if (dados.tipo === 'comportas') {
       if (!dados.analyzedResults || !dados.analyzedResults.forceData?.up) {
-        return (
-          <span>
-            Análise qualitativa completa disponível após executar o botão{' '}
-            <strong className="font-black text-[#2563eb]">ANALISAR</strong> no laboratório de Comportas.
-          </span>
-        );
+        return [
+          {
+            id: 'un-comportas',
+            estimatedHeight: 40,
+            content: (
+              <span>
+                Análise qualitativa completa disponível após executar o botão{' '}
+                <strong className="font-black text-[#2563eb]">ANALISAR</strong> no laboratório de Comportas.
+              </span>
+            ),
+          },
+        ];
       }
       const fd = dados.analyzedResults.forceData;
       const eq = dados.analyzedResults.equilibrium;
+      const hasDown = (fd.down?.FR ?? 0) > 1e-3;
+
+      if (hasDown) {
+        const upName = dados.fluidoMontante?.nome || 'montante';
+        const downName = dados.fluidoJusante?.nome || 'jusante';
+        const rhoUpQual = dados.analyzedResults.densityUp ?? dados.fluidoMontante?.densidade ?? dados.densidadeFluido ?? 1000;
+        const rhoDownQual = dados.analyzedResults.densityDown ?? dados.fluidoJusante?.densidade ?? 998.2;
+        const fUpK = Math.abs(fd.up.FR || 0) / 1000;
+        const hCpUp = fd.up.h_cp ?? fd.up.h_cg ?? 0;
+        const fDownK = Math.abs(fd.down.FR || 0) / 1000;
+        const hCpDown = fd.down.h_cp ?? fd.down.h_cg ?? 0;
+        const fNetK = Math.abs(fd.FR_net || 0) / 1000;
+        const sCpNet = fd.s_cp_net ?? 0;
+
+        const paragraphs = [
+          {
+            id: 'dual-1',
+            estimatedHeight: 46,
+            content: (
+              <span>
+                {upName} (<MathTex tex={`\\rho_1 = ${texNum(fmtBr(rhoUpQual, 0, 2))}\\text{ kg/m}^3`} />) aplica{' '}
+                <MathTex tex={`F_{R,1} = ${texNum(fmtBr(fUpK))}\\text{ kN}`} /> no{' '}
+                <strong className="font-black text-[#2563eb]">centro de pressão</strong>{' '}
+                <MathTex tex={`h_{\\text{cp},1} = ${texNum(fmtBr(hCpUp, 3, 3))}\\text{ m}`} />, enquanto {downName} (
+                <MathTex tex={`\\rho_2 = ${texNum(fmtBr(rhoDownQual, 0, 2))}\\text{ kg/m}^3`} />) exerce{' '}
+                <MathTex tex={`F_{R,2} = ${texNum(fmtBr(fDownK))}\\text{ kN}`} /> em{' '}
+                <MathTex tex={`h_{\\text{cp},2} = ${texNum(fmtBr(hCpDown, 3, 3))}\\text{ m}`} />, gerando resultante líquida{' '}
+                <MathTex tex={`F_{R,\\text{líq}} = ${texNum(fmtBr(fNetK))}\\text{ kN}`} /> a{' '}
+                <MathTex tex={`s = ${texNum(fmtBr(sCpNet, 3, 3))}\\text{ m}`} /> de A.
+              </span>
+            ),
+          },
+        ];
+
+        if (eq?.apoioFundoAtivo && eq?.resolverProfundidadeRbZero && eq?.h_jusante_eq !== undefined) {
+          paragraphs.push({
+            id: 'dual-2',
+            estimatedHeight: 42,
+            content: (
+              <span>
+                No desencosto em B (<MathTex tex="R_B = 0" />), a coluna de{' '}
+                <MathTex tex={`h = ${texNum(fmtBr(eq.h_jusante_eq, 3, 3))}\\text{ m}`} /> de {downName} compensa sua menor densidade e gera momento oposto que equilibra a face montante e o peso próprio (
+                <MathTex tex={`M_{W,A} = ${texNum(fmtBr(eq.M_W_A || 0))}\\text{ N}\\cdot\\text{m}`} />).
+              </span>
+            ),
+          });
+        } else if (eq?.apoioFundoAtivo) {
+          paragraphs.push({
+            id: 'dual-2',
+            estimatedHeight: 34,
+            content: (
+              <span>
+                Para equilibrar as pressões opostas e o peso próprio em torno de A, o apoio liso em B exerce reação vertical{' '}
+                <MathTex tex={`R_B = ${texNum(fmtBr(Math.abs(eq.R_B || 0) / 1000))}\\text{ kN}`} />.
+              </span>
+            ),
+          });
+        } else {
+          paragraphs.push({
+            id: 'dual-2',
+            estimatedHeight: 34,
+            content: (
+              <span>
+                O momento resultante em torno da articulação A decorre do balanço entre os empuxos opostos e o peso próprio da comporta.
+              </span>
+            ),
+          });
+        }
+
+        return paragraphs;
+      }
+
       const hCg = fd.up.h_cg ?? 0;
       const hCp = fd.up.h_cp ?? hCg;
-      const hasTie = eq && Math.abs(eq.F_tie || 0) > 1e-6;
+      const hasTie = eq && (dados.apoios?.temTirante || Math.abs(eq.F_tie || 0) > 1e-6);
       const hasWallSupport = Boolean(eq?.apoioParedeAtivo);
-      return (
-        <span>
-          A força hidrostática resultante (<MathTex tex={`F_R = ${texNum(fmtBr(Math.abs(fd.FR_net || 0) / 1000))}\\text{ kN}`} />) atua no{' '}
-          <strong className="font-black text-[#2563eb]">centro de pressão</strong> (<MathTex tex={`h_{\\text{cp}} = ${texNum(fmtBr(hCp))}\\text{ m}`} />), situado abaixo do centro de gravidade da área molhada (<MathTex tex={`h_{\\text{cg}} = ${texNum(fmtBr(hCg))}\\text{ m}`} />) devido ao acréscimo linear da pressão com a profundidade.
-          {hasWallSupport ? (
-            <>
-              {' '}Para o equilíbrio estático da comporta inclinada, a parede vertical lisa em A exerce reação horizontal{' '}
-              <MathTex tex={`P = ${texNum(fmtBr(Math.abs(eq.P_apoio || 0) / 1000))}\\text{ kN}`} />, enquanto a articulação B desenvolve{' '}
-              <MathTex tex={`B_x = ${texNum(fmtBr(Math.abs(eq.Rx_hinge || 0) / 1000))}\\text{ kN}`} /> e{' '}
-              <MathTex tex={`B_y = ${texNum(fmtBr(Math.abs(eq.Ry_hinge || 0) / 1000))}\\text{ kN}`} />.
-            </>
-          ) : hasTie ? (
-            <>
-              {' '}O equilíbrio estático exige força mínima no tirante de{' '}
-              <MathTex tex={`F_{\\text{tirante}} = ${texNum(fmtBr(Math.abs(eq.F_tie) / 1000))}\\text{ kN}`} />.
-            </>
-          ) : null}
-        </span>
-      );
+      return [
+        {
+          id: 'single-gate',
+          estimatedHeight: 60,
+          content: (
+            <span>
+              A força hidrostática resultante (<MathTex tex={`F_R = ${texNum(fmtBr(Math.abs(fd.FR_net || 0) / 1000))}\\text{ kN}`} />) atua no{' '}
+              <strong className="font-black text-[#2563eb]">centro de pressão</strong> (<MathTex tex={`h_{\\text{cp}} = ${texNum(fmtBr(hCp))}\\text{ m}`} />), situado abaixo do centro de gravidade da área molhada (<MathTex tex={`h_{\\text{cg}} = ${texNum(fmtBr(hCg))}\\text{ m}`} />) devido ao acréscimo linear da pressão com a profundidade.
+              {hasWallSupport ? (
+                <>
+                  {' '}Para o equilíbrio estático da comporta inclinada, a parede vertical lisa em A exerce reação horizontal{' '}
+                  <MathTex tex={`P = ${texNum(fmtBr(Math.abs(eq.P_apoio || 0) / 1000))}\\text{ kN}`} />, enquanto a articulação B desenvolve{' '}
+                  <MathTex tex={`B_x = ${texNum(fmtBr(Math.abs(eq.Rx_hinge || 0) / 1000))}\\text{ kN}`} /> e{' '}
+                  <MathTex tex={`B_y = ${texNum(fmtBr(Math.abs(eq.Ry_hinge || 0) / 1000))}\\text{ kN}`} />.
+                </>
+              ) : hasTie ? (
+                <>
+                  {' '}O equilíbrio estático exige força mínima no tirante de{' '}
+                  <MathTex tex={`F_{\\text{tirante}} = ${texNum(fmtBr(Math.abs(eq.F_tie) / 1000))}\\text{ kN}`} />.
+                </>
+              ) : null}
+            </span>
+          ),
+        },
+      ];
     }
 
     if (dados.tipo === 'barragens') {
       if (!dados.analyzedResults || !dados.analyzedResults.stabilityData || !dados.analyzedResults.forceData) {
-        return (
-          <span>
-            Análise qualitativa completa disponível após executar o botão{' '}
-            <strong className="font-black text-[#2563eb]">ANALISAR</strong> no laboratório de Barragens.
-          </span>
-        );
+        return [
+          {
+            id: 'un-barragens',
+            estimatedHeight: 40,
+            content: (
+              <span>
+                Análise qualitativa completa disponível após executar o botão{' '}
+                <strong className="font-black text-[#2563eb]">ANALISAR</strong> no laboratório de Barragens.
+              </span>
+            ),
+          },
+        ];
       }
       const st = dados.analyzedResults.stabilityData;
       const fd = dados.analyzedResults.forceData;
@@ -584,28 +739,40 @@ export const RelatorioVisualEureka = ({
       const unitDamFTex = isDamKgf ? '\\text{kgf/m}' : '\\text{kN/m}';
 
       if (st.isArchDam) {
-        return (
-          <span>
-            Em barragens em arco, a estabilidade decorre da{' '}
-            <strong className="font-black text-[#2563eb]">transmissão de esforços em arco às ombreiras</strong>{' '}
-            (<MathTex tex={`N_{\\text{arco}} = ${texNum(fmtDamF(st.archThrust || 0))}\\;${unitDamFTex}`} /> e{' '}
-            <MathTex tex={`\\sigma_{\\text{arco}} = ${texNum(fmtBr((st.archStressBase || 0) / 1e6))}\\text{ MPa}`} />).
-          </span>
-        );
+        return [
+          {
+            id: 'arch-dam',
+            estimatedHeight: 50,
+            content: (
+              <span>
+                Em barragens em arco, a estabilidade decorre da{' '}
+                <strong className="font-black text-[#2563eb]">transmissão de esforços em arco às ombreiras</strong>{' '}
+                (<MathTex tex={`N_{\\text{arco}} = ${texNum(fmtDamF(st.archThrust || 0))}\\;${unitDamFTex}`} /> e{' '}
+                <MathTex tex={`\\sigma_{\\text{arco}} = ${texNum(fmtBr((st.archStressBase || 0) / 1e6))}\\text{ MPa}`} />).
+              </span>
+            ),
+          },
+        ];
       }
       const slideSafe = st.fs_desl >= 1.5;
       const overSafe = st.fs_tomb >= 1.5;
-      return (
-        <span>
-          Sob empuxo horizontal líquido <MathTex tex={`F_{H,\\text{líq}} = ${texNum(fmtDamF(Math.abs(fd.FH_net || 0)))}\\;${unitDamFTex}`} /> (em <MathTex tex={`y_{\\text{cp}} = ${texNum(fmtBr(fd.y_cp_net))}\\text{ m}`} />) e peso próprio <MathTex tex={`W = ${texNum(fmtDamF(st.weight))}\\;${unitDamFTex}`} />, a estrutura apresenta-se{' '}
-          {slideSafe && overSafe ? (
-            <strong className="font-black text-[#16a34a]">ESTÁVEL</strong>
-          ) : (
-            <strong className="font-black text-[#ff3b30]">INSTÁVEL</strong>
-          )}{' '}
-          (<MathTex tex={`FS_{\\text{desl}} = ${texNum(fmtBr(st.fs_desl))}`} /> e <MathTex tex={`FS_{\\text{tomb}} = ${texNum(fmtBr(st.fs_tomb))}`} /> frente ao critério <MathTex tex="FS \ge 1{,}50" />).
-        </span>
-      );
+      return [
+        {
+          id: 'gravity-dam',
+          estimatedHeight: 54,
+          content: (
+            <span>
+              Sob empuxo horizontal líquido <MathTex tex={`F_{H,\\text{líq}} = ${texNum(fmtDamF(Math.abs(fd.FH_net || 0)))}\\;${unitDamFTex}`} /> (em <MathTex tex={`y_{\\text{cp}} = ${texNum(fmtBr(fd.y_cp_net))}\\text{ m}`} />) e peso próprio <MathTex tex={`W = ${texNum(fmtDamF(st.weight))}\\;${unitDamFTex}`} />, a estrutura apresenta-se{' '}
+              {slideSafe && overSafe ? (
+                <strong className="font-black text-[#16a34a]">ESTÁVEL</strong>
+              ) : (
+                <strong className="font-black text-[#ff3b30]">INSTÁVEL</strong>
+              )}{' '}
+              (<MathTex tex={`FS_{\\text{desl}} = ${texNum(fmtBr(st.fs_desl))}`} /> e <MathTex tex={`FS_{\\text{tomb}} = ${texNum(fmtBr(st.fs_tomb))}`} /> frente ao critério <MathTex tex="FS \ge 1{,}50" />).
+            </span>
+          ),
+        },
+      ];
     }
 
     if (dados.tipo === 'corpos-imersos' && simulacao.inverseSpecificWeightMode) {
@@ -615,39 +782,63 @@ export const RelatorioVisualEureka = ({
       const gammaF = Number(simulacao.pesoEspecificoFluido || 9802);
       const vDesl = Number(simulacao.volumeDeslocado || 0);
       const gammaC = Number(simulacao.pesoEspecificoCorpo || 0);
-      return (
-        <span>
-          A diferença entre o peso real no ar (<MathTex tex={`P = ${texNum(fmtBr(pN))}\\text{ N}`} />) e o peso aparente submerso (<MathTex tex={`P_{\\text{ap}} = ${texNum(fmtBr(papN))}\\text{ N}`} />) fornece o empuxo (<MathTex tex={`E = ${texNum(fmtBr(eN))}\\text{ N}`} />). Dividindo <MathTex tex="E" /> por <MathTex tex={`\\gamma_f = ${texNum(fmtBr(gammaF, 0, 0))}\\text{ N/m}^3`} />, obtém-se o volume do bloco (<MathTex tex={`V = ${texNum(fmtBr(vDesl, 5, 5))}\\text{ m}^3`} />) e, consequentemente, seu{' '}
-          <strong className="font-black text-[#2563eb]">peso específico médio</strong>{' '}
-          <MathTex tex={`\\gamma_c = ${texNum(fmtBr(gammaC, 0, 0))}\\text{ N/m}^3`} />.
-        </span>
-      );
+      return [
+        {
+          id: 'inv-weight',
+          estimatedHeight: 58,
+          content: (
+            <span>
+              A diferença entre o peso real no ar (<MathTex tex={`P = ${texNum(fmtBr(pN))}\\text{ N}`} />) e o peso aparente submerso (<MathTex tex={`P_{\\text{ap}} = ${texNum(fmtBr(papN))}\\text{ N}`} />) fornece o empuxo (<MathTex tex={`E = ${texNum(fmtBr(eN))}\\text{ N}`} />). Dividindo <MathTex tex="E" /> por <MathTex tex={`\\gamma_f = ${texNum(fmtBr(gammaF, 0, 0))}\\text{ N/m}^3`} />, obtém-se o volume do bloco (<MathTex tex={`V = ${texNum(fmtBr(vDesl, 5, 5))}\\text{ m}^3`} />) e, consequentemente, seu{' '}
+              <strong className="font-black text-[#2563eb]">peso específico médio</strong>{' '}
+              <MathTex tex={`\\gamma_c = ${texNum(fmtBr(gammaC, 0, 0))}\\text{ N/m}^3`} />.
+            </span>
+          ),
+        },
+      ];
     }
 
     if (statusLabel === 'AFUNDA') {
-      return (
-        <span>
-          Como a densidade do corpo (<MathTex tex={`\\rho_o = ${texNum(fmtBr(rhoOGlobal, 0, 0))}\\text{ kg/m}^3`} />) supera a do fluido (<MathTex tex={`\\rho_f = ${texNum(fmtBr(rhoFGlobal, 0, 0))}\\text{ kg/m}^3`} />), o peso real (<MathTex tex={`P = ${texNum(fmtBr(pesoNGlobal))}\\text{ N}`} />) excede o empuxo máximo (<MathTex tex={`E = ${texNum(fmtBr(empuxoNGlobal))}\\text{ N}`} />), levando o objeto a{' '}
-          <strong className="mx-[2px] font-black text-[#7c3aed]">AFUNDAR</strong> com volume deslocado <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
-        </span>
-      );
+      return [
+        {
+          id: 'body-sink',
+          estimatedHeight: 50,
+          content: (
+            <span>
+              Como a densidade do corpo (<MathTex tex={`\\rho_o = ${texNum(fmtBr(rhoOGlobal, 0, 0))}\\text{ kg/m}^3`} />) supera a do fluido (<MathTex tex={`\\rho_f = ${texNum(fmtBr(rhoFGlobal, 0, 0))}\\text{ kg/m}^3`} />), o peso real (<MathTex tex={`P = ${texNum(fmtBr(pesoNGlobal))}\\text{ N}`} />) excede o empuxo máximo (<MathTex tex={`E = ${texNum(fmtBr(empuxoNGlobal))}\\text{ N}`} />), levando o objeto a{' '}
+              <strong className="mx-[2px] font-black text-[#7c3aed]">AFUNDAR</strong> com volume deslocado <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
+            </span>
+          ),
+        },
+      ];
     }
 
     if (statusLabel === 'FLUTUA') {
-      return (
-        <span>
-          Como <MathTex tex={`\\rho_o = ${texNum(fmtBr(rhoOGlobal, 0, 0))}\\text{ kg/m}^3 < \\rho_f = ${texNum(fmtBr(rhoFGlobal, 0, 0))}\\text{ kg/m}^3`} />, o corpo tende a{' '}
-          <strong className="mx-[2px] font-black text-[#16a34a]">FLUTUAR</strong> em equilíbrio (<MathTex tex={`P = E = ${texNum(fmtBr(pesoNGlobal))}\\text{ N}`} />), com calado <MathTex tex={`h_{\\text{sub}} = ${texNum(fmtBr(hSubNumGlobal))}\\text{ m}`} /> e <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
-        </span>
-      );
+      return [
+        {
+          id: 'body-float',
+          estimatedHeight: 50,
+          content: (
+            <span>
+              Como <MathTex tex={`\\rho_o = ${texNum(fmtBr(rhoOGlobal, 0, 0))}\\text{ kg/m}^3 < \\rho_f = ${texNum(fmtBr(rhoFGlobal, 0, 0))}\\text{ kg/m}^3`} />, o corpo tende a{' '}
+              <strong className="mx-[2px] font-black text-[#16a34a]">FLUTUAR</strong> em equilíbrio (<MathTex tex={`P = E = ${texNum(fmtBr(pesoNGlobal))}\\text{ N}`} />), com calado <MathTex tex={`h_{\\text{sub}} = ${texNum(fmtBr(hSubNumGlobal))}\\text{ m}`} /> e <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
+            </span>
+          ),
+        },
+      ];
     }
 
-    return (
-      <span>
-        O peso e o empuxo igualam-se integralmente (<MathTex tex={`P = E = ${texNum(fmtBr(empuxoNGlobal))}\\text{ N}`} />), mantendo o corpo em{' '}
-        <strong className="mx-[2px] font-black text-[#2563eb]">EQUILÍBRIO</strong> totalmente submerso com <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
-      </span>
-    );
+    return [
+      {
+        id: 'body-eq',
+        estimatedHeight: 46,
+        content: (
+          <span>
+            O peso e o empuxo igualam-se integralmente (<MathTex tex={`P = E = ${texNum(fmtBr(empuxoNGlobal))}\\text{ N}`} />), mantendo o corpo em{' '}
+            <strong className="mx-[2px] font-black text-[#2563eb]">EQUILÍBRIO</strong> totalmente submerso com <MathTex tex={`V_{\\text{sub}} = ${texNum(fmtBr(volSubNumGlobal, 4, 4))}\\text{ m}^3`} />.
+          </span>
+        ),
+      },
+    ];
   };
 
   const buildMemorialSteps = () => {
@@ -890,7 +1081,13 @@ export const RelatorioVisualEureka = ({
               Condição final: {statusLabel} (<MathTex tex={relCondTex} />)
             </>
           ),
-          note: dados.statusFisico,
+          note: dados.inverseSpecificWeightMode ? (
+            <>
+              Corpo totalmente imerso sob sustentação (<MathTex tex={`P = ${texNum(fmtBr(pesoN))}\\text{ N} > E = ${texNum(fmtBr(empuxoN))}\\text{ N}`} />), resultando em peso específico médio <MathTex tex={`\\gamma_c = ${texNum(fmtBr(dados.pesoEspecificoCorpoNum, 0, 0))}\\text{ N/m}^3`} />.
+            </>
+          ) : (
+            dados.statusFisico
+          ),
           tone: statusLabel === 'AFUNDA' ? 'amber' : 'green',
           estimatedHeight: 158,
         },
@@ -917,12 +1114,12 @@ export const RelatorioVisualEureka = ({
       const isRect = !isCircular && !isSemi;
 
       const isKgf = ar.sistemaUnidades === 'TECNICO_KGF';
-      const g = 9.81;
+      const g = Number(ar.gravidade ?? dados.gravidadeNum ?? 9.81);
       const rhoUp = ar.densityUp ?? dados.densidadeFluido ?? 1000;
       const gammaUp = ar.gammaUp ?? rhoUp * g;
-      const gammaDisp = isKgf ? fmtBr(rhoUp, 0, 0) : fmtBr(gammaUp, 0, 0);
+      const gammaDisp = isKgf ? fmtBr(rhoUp, 0, 0) : fmtBr(gammaUp, 0, 1);
       const gammaUnitTex = isKgf ? '\\text{kgf/m}^3' : '\\text{N/m}^3';
-      const pCgPa = gammaUp * up.h_cg;
+      const pCgPa = up.p_cg ?? gammaUp * up.h_cg;
       const pCgDisp = isKgf ? fmtBr(pCgPa / g, 1, 1) : fmtBr(pCgPa / 1000, 2, 2);
       const pUnitTex = isKgf ? '\\text{kgf/m}^2' : '\\text{kPa}';
       const fmtForce = (valN) => (isKgf ? fmtBr(valN / g, 1, 1) : fmtBr(valN / 1000, 2, 2));
@@ -940,7 +1137,330 @@ export const RelatorioVisualEureka = ({
       const deltaY = up.delta_y ?? Ixx / Math.max(1e-6, up.area * yCg);
       const yCp = up.Y_CP ?? yCg + deltaY;
       const hasDown = (down?.FR ?? 0) > 1e-3;
-      const pesoComporta = Number(dados.peso || 0);
+      const pesoComporta = Number(eq.W_peso ?? dados.pesoProprio ?? dados.peso ?? 0);
+
+      if (hasDown) {
+        const upName = dados.fluidoMontante?.nome || 'Montante';
+        const downName = dados.fluidoJusante?.nome || 'Jusante';
+        const rhoDown = ar.densityDown ?? dados.fluidoJusante?.densidade ?? 998.2;
+        const gammaDown = ar.gammaDown ?? rhoDown * g;
+        const gammaUpFullDisp = isKgf ? fmtBr(rhoUp, 1, 1) : fmtBr(gammaUp, 1, 1);
+        const gammaDownFullDisp = isKgf ? fmtBr(rhoDown, 1, 1) : fmtBr(gammaDown, 1, 1);
+        const pCgDownPa = down.p_cg ?? gammaDown * down.h_cg;
+        const pCgDownDisp = isKgf ? fmtBr(pCgDownPa / g, 1, 1) : fmtBr(pCgDownPa / 1000, 2, 2);
+
+        const sinT = Math.max(0.001, Math.sin((theta * Math.PI) / 180));
+        const cosT = Math.cos((theta * Math.PI) / 180);
+        const yCgDown = down.Y_CG ?? down.h_cg / sinT;
+        const IxxDown = down.Ixx ?? Ixx;
+        const deltaYDown = down.delta_y ?? IxxDown / Math.max(1e-6, down.area * yCgDown);
+        const yCpDown = down.Y_CP ?? yCgDown + deltaYDown;
+        const sCpUp = up.s_cp ?? 0;
+        const sCpDown = down.s_cp ?? 0;
+        const dCpUpA = eq.d_cp_up_A ?? sCpUp;
+        const dCpDownA = eq.d_cp_down_A ?? sCpDown;
+        const dWA = eq.d_W_A ?? 0.5 * H * cosT;
+        const M_W_A = eq.M_W_A ?? pesoComporta * dWA;
+        const M_up_A = eq.M_up_A ?? up.FR * dCpUpA;
+        const M_down_A = eq.M_down_A ?? down.FR * dCpDownA;
+        const hasWeight = pesoComporta > 1e-6;
+        const deltaXBA = eq.deltaX_BA ?? H * cosT;
+
+        const dualSteps = [
+          {
+            number: 1,
+            title: 'Propriedades geométricas da comporta e peso próprio',
+            equation: hasWeight ? (
+              <MathTex display tex="A = b \cdot L \quad | \quad I_{xx} = \frac{b \cdot L^3}{12} \quad | \quad W = m \cdot g" />
+            ) : (
+              <MathTex display tex="A = b \cdot L \quad | \quad I_{xx} = \frac{b \cdot L^3}{12}" />
+            ),
+            variables: (
+              <>
+                largura <MathTex tex={`b = ${texNum(fmtBr(W))}\\text{ m}`} />; comprimento <MathTex tex={`L = ${texNum(fmtBr(H))}\\text{ m}`} />; <MathTex tex={`\\theta = ${texNum(fmtBr(theta, 1, 1))}^\\circ`} />
+                {hasWeight && <>; massa <MathTex tex={`m = ${texNum(fmtBr(dados.massaComporta || pesoComporta / g, 0, 2))}\\text{ kg}`} /></>}
+              </>
+            ),
+            substitution: (
+              <>
+                <MathTex tex={`A = ${texNum(fmtBr(W))} \\times ${texNum(fmtBr(H))} = ${texNum(fmtBr(up.area, 4, 4))}\\text{ m}^2`} />; <MathTex tex={`I_{xx} = ${texNum(fmtBr(Ixx, 5, 5))}\\text{ m}^4`} />
+                {hasWeight && (
+                  <>
+                    ; <MathTex tex={`W = ${texNum(fmtBr(pesoComporta))}\\text{ N}`} />; <MathTex tex={`M_{W,A} = W\\cdot\\frac{L}{2}\\cos\\theta = ${texNum(fmtBr(M_W_A))}\\text{ N}\\cdot\\text{m}`} />
+                  </>
+                )}
+              </>
+            ),
+            result: hasWeight ? (
+              <MathTex tex={`A = ${texNum(fmtBr(up.area, 2, 2))}\\text{ m}^2 \\;\\;|\\;\\; I_{xx} = ${texNum(fmtBr(Ixx, 4, 4))}\\text{ m}^4 \\;\\;|\\;\\; M_{W,A} = ${texNum(fmtBr(M_W_A))}\\text{ N}\\cdot\\text{m}`} />
+            ) : (
+              <MathTex tex={`A = ${texNum(fmtBr(up.area, 4, 4))}\\text{ m}^2 \\;\\;|\\;\\; I_{xx} = ${texNum(fmtBr(Ixx, 5, 5))}\\text{ m}^4`} />
+            ),
+            note: 'Área molhada, momento de inércia centroidal e momento do peso próprio em torno de A.',
+            tone: 'slate',
+            estimatedHeight: 165,
+          },
+          {
+            number: 2,
+            title: 'Profundidade do centróide e pressão no CG das duas faces',
+            equation: <MathTex display tex="h_{\text{cg},i} = h_i - \frac{L}{2}\operatorname{sen}(\theta) \quad | \quad p_{\text{cg},i} = \gamma_i \cdot h_{\text{cg},i}" />,
+            variables: (
+              <>
+                {upName}: <MathTex tex={`\\gamma_1 = ${texNum(gammaUpFullDisp)}\\;${gammaUnitTex}`} />; {downName}: <MathTex tex={`\\gamma_2 = ${texNum(gammaDownFullDisp)}\\;${gammaUnitTex}`} />
+              </>
+            ),
+            substitution: (
+              <>
+                {upName}: <MathTex tex={`h_{\\text{cg},1} = ${texNum(fmtBr(up.h_cg, 3, 3))}\\text{ m}`} />, <MathTex tex={`p_{\\text{cg},1} = ${texNum(pCgDisp)}\\;${pUnitTex}`} />; {downName}: <MathTex tex={`h_{\\text{cg},2} = ${texNum(fmtBr(down.h_cg, 3, 3))}\\text{ m}`} />, <MathTex tex={`p_{\\text{cg},2} = ${texNum(pCgDownDisp)}\\;${pUnitTex}`} />
+              </>
+            ),
+            result: <MathTex tex={`p_{\\text{cg},1} = ${texNum(pCgDisp)}\\;${pUnitTex} \\;\\;|\\;\\; p_{\\text{cg},2} = ${texNum(pCgDownDisp)}\\;${pUnitTex}`} />,
+            note: 'Pressão média hidrostática calculada separadamente em cada face da comporta.',
+            tone: 'blue',
+            estimatedHeight: 160,
+          },
+          {
+            number: 3,
+            title: 'Forças hidrostáticas individuais e resultante líquida',
+            equation: <MathTex display tex="F_{R,1} = p_{\text{cg},1} \cdot A \quad | \quad F_{R,2} = p_{\text{cg},2} \cdot A \quad | \quad F_{R,\text{líq}} = |F_{R,1} - F_{R,2}|" />,
+            variables: (
+              <>
+                <MathTex tex={`A = ${texNum(fmtBr(up.area, 2, 2))}\\text{ m}^2`} />; <MathTex tex={`p_{\\text{cg},1} = ${texNum(pCgDisp)}\\;${pUnitTex}`} />; <MathTex tex={`p_{\\text{cg},2} = ${texNum(pCgDownDisp)}\\;${pUnitTex}`} />
+              </>
+            ),
+            substitution: (
+              <>
+                <MathTex tex={`F_{R,1} = ${texNum(fmtForce(up.FR))}\\;${forceUnitTex}`} />; <MathTex tex={`F_{R,2} = ${texNum(fmtForce(down.FR))}\\;${forceUnitTex}`} />; <MathTex tex={`F_{R,\\text{líq}} = |${texNum(fmtForce(up.FR))} - ${texNum(fmtForce(down.FR))}|`} />
+              </>
+            ),
+            result: <MathTex tex={`F_{R,1} = ${texNum(fmtForce(up.FR))}\\;${forceUnitTex} \\;\\;|\\;\\; F_{R,2} = ${texNum(fmtForce(down.FR))}\\;${forceUnitTex} \\;\\;|\\;\\; F_{R,\\text{líq}} = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex}`} />,
+            note: 'As forças hidrostáticas nas faces opostas atuam em sentidos contrários normalmente à comporta.',
+            tone: 'green',
+            estimatedHeight: 160,
+          },
+          {
+            number: 4,
+            title: 'Centros de pressão individuais e posição da resultante',
+            equation: <MathTex display tex="\Delta y_i = \frac{I_{xx}}{A \cdot Y_{\text{CG},i}} \quad | \quad h_{\text{cp},i} = Y_{\text{CP},i}\operatorname{sen}(\theta) \quad | \quad s_{\text{res}} = \frac{|M_{1,A} - M_{2,A}|}{F_{R,\text{líq}}}" />,
+            variables: (
+              <>
+                <MathTex tex={`Y_{\\text{CG},1} = ${texNum(fmtBr(yCg, 3, 3))}\\text{ m}`} />, <MathTex tex={`\\Delta y_1 = ${texNum(fmtBr(deltaY, 4, 4))}\\text{ m}`} />; <MathTex tex={`Y_{\\text{CG},2} = ${texNum(fmtBr(yCgDown, 3, 3))}\\text{ m}`} />, <MathTex tex={`\\Delta y_2 = ${texNum(fmtBr(deltaYDown, 4, 4))}\\text{ m}`} />
+              </>
+            ),
+            substitution: (
+              <>
+                {upName}: <MathTex tex={`h_{\\text{cp},1} = ${texNum(fmtBr(up.h_cp ?? up.h_cg, 3, 3))}\\text{ m}`} /> (<MathTex tex={`s_1 = ${texNum(fmtBr(sCpUp, 3, 3))}\\text{ m}`} /> de A); {downName}: <MathTex tex={`h_{\\text{cp},2} = ${texNum(fmtBr(down.h_cp ?? down.h_cg, 3, 3))}\\text{ m}`} /> (<MathTex tex={`s_2 = ${texNum(fmtBr(sCpDown, 3, 3))}\\text{ m}`} /> de A); Resultante líquida: <MathTex tex={`s_{\\text{res}} = ${texNum(fmtBr(fd.s_cp_net, 3, 3))}\\text{ m}`} /> de A
+              </>
+            ),
+            result: <MathTex tex={`h_{\\text{cp},1} = ${texNum(fmtBr(up.h_cp ?? up.h_cg, 3, 3))}\\text{ m} \\;\\;|\\;\\; h_{\\text{cp},2} = ${texNum(fmtBr(down.h_cp ?? down.h_cg, 3, 3))}\\text{ m} \\;\\;|\\;\\; s_{\\text{res}} = ${texNum(fmtBr(fd.s_cp_net, 3, 3))}\\text{ m}`} />,
+            note: 'Cada face tem seu próprio centro de pressão; a resultante líquida concentra o momento líquido em s_res.',
+            tone: 'cyan',
+            estimatedHeight: 175,
+          },
+          {
+            number: 5,
+            title: eq.apoioFundoAtivo
+              ? 'Equilíbrio de momentos em A e reações nos apoios'
+              : 'Equilíbrio de momentos na articulação A',
+            equation: eq.apoioFundoAtivo ? (
+              <MathTex display tex="\Sigma M_A = M_{1,A} + M_{W,A} - M_{2,A} - R_B\,(L\cos\theta) = 0" />
+            ) : (
+              <MathTex display tex="\Sigma M_A = M_{1,A} + M_{W,A} - M_{2,A}" />
+            ),
+            variables: (
+              <>
+                <MathTex tex={`M_{1,A} = ${texNum(fmtBr(M_up_A / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />; <MathTex tex={`M_{W,A} = ${texNum(fmtBr(M_W_A / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />; <MathTex tex={`M_{2,A} = ${texNum(fmtBr(M_down_A / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />
+                {eq.apoioFundoAtivo && <>; <MathTex tex={`L\\cos\\theta = ${texNum(fmtBr(deltaXBA, 3, 3))}\\text{ m}`} /></>}
+              </>
+            ),
+            substitution: eq.apoioFundoAtivo ? (
+              <>
+                <MathTex tex={`R_B = ${texNum(fmtForce(Math.abs(eq.R_B || 0)))}\\;${forceUnitTex}`} />; <MathTex tex={`A_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex}`} />; <MathTex tex={`A_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`} />
+              </>
+            ) : (
+              <>
+                <MathTex tex={`M_A = ${texNum(fmtBr(Math.abs(eq.M_hinge || 0) / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />
+              </>
+            ),
+            result: eq.apoioFundoAtivo ? (
+              <MathTex tex={`R_B = ${texNum(fmtForce(Math.abs(eq.R_B || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; A_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; A_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`} />
+            ) : (
+              <MathTex tex={`M_A = ${texNum(fmtBr(Math.abs(eq.M_hinge || 0) / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />
+            ),
+            note: eq.apoioFundoAtivo
+              ? 'Equilíbrio estático considerando o apoio liso vertical em B e as reações na articulação A.'
+              : 'Momento líquido na articulação A considerando pressões opostas e peso próprio.',
+            tone: 'amber',
+            estimatedHeight: 170,
+          },
+        ];
+
+        if (eq.apoioFundoAtivo && eq.resolverProfundidadeRbZero && eq.h_jusante_eq !== undefined) {
+          const halfDeltaYVert = 0.5 * H * sinT;
+          const hCgDownEq = Math.max(0, eq.h_jusante_eq - halfDeltaYVert);
+          dualSteps.push({
+            number: 6,
+            title: `Determinação da profundidade h de ${downName.toLowerCase()} para R_B = 0`,
+            equation: (
+              <MathTex
+                display
+                tex="\gamma_2 A \left(\frac{L}{2}\,h_{\text{cg},2} + \frac{I_{xx}\operatorname{sen}\theta}{A}\right) = M_{1,A} + M_{W,A} \quad | \quad h = h_{\text{cg},2} + \frac{L}{2}\operatorname{sen}\theta"
+              />
+            ),
+            variables: (
+              <>
+                <MathTex tex={`M_{1,A} + M_{W,A} = ${texNum(fmtBr((M_up_A + M_W_A) / (isKgf ? g : 1000), 3, 3))}\\;${momentUnitTex}`} />; <MathTex tex={`\\frac{L}{2}\\operatorname{sen}\\theta = ${texNum(fmtBr(halfDeltaYVert, 4, 4))}\\text{ m}`} />
+              </>
+            ),
+            substitution: (
+              <>
+                <MathTex tex={`h_{\\text{cg},2} = ${texNum(fmtBr(hCgDownEq, 4, 4))}\\text{ m}`} />; <MathTex tex={`h = ${texNum(fmtBr(hCgDownEq, 4, 4))} + ${texNum(fmtBr(halfDeltaYVert, 4, 4))}`} />
+              </>
+            ),
+            result: <MathTex tex={`h = ${texNum(fmtBr(eq.h_jusante_eq, 3, 3))}\\text{ m} \\;(\\approx ${texNum(fmtBr(eq.h_jusante_eq, 2, 2))}\\text{ m})`} />,
+            note: 'Profundidade limite na face direita no limiar de desencosto da comporta em B (R_B = 0).',
+            tone: 'green',
+            estimatedHeight: 170,
+          });
+        }
+
+        return dualSteps;
+      }
+
+      const hasTie = Boolean(dados.apoios?.temTirante || Math.abs(eq.F_tie || 0) > 1e-6);
+      const hasHinge = Boolean(dados.apoios?.articulacao && dados.apoios.articulacao !== 'NONE');
+      const hasCentralAxis = Boolean(eq.eixoCentralAtivo);
+
+      const singleStep5 = eq.apoioParedeAtivo
+        ? {
+            number: 5,
+            title: 'Equilíbrio estático e reações nos apoios A e B',
+            equation: (
+              <MathTex
+                display
+                tex="\Sigma M_B = 0 \;\Rightarrow\; P = \frac{F_R \cdot d_{\text{CP},B}}{\Delta y_{BA}} \quad | \quad B_x = P - F_R\operatorname{sen}\theta \quad | \quad B_y = F_R\cos\theta"
+              />
+            ),
+            variables: (
+              <>
+                <MathTex tex={`d_{\\text{CP},B} = ${texNum(fmtBr(Math.max(0, H - fd.s_cp_net), 3, 3))}\\text{ m}`} />;{' '}
+                <MathTex tex={`\\Delta y_{BA} = ${texNum(fmtBr(eq.deltaY_BA || H * Math.sin((theta * Math.PI) / 180), 3, 3))}\\text{ m}`} />
+              </>
+            ),
+            substitution: (
+              <>
+                <MathTex tex={`P = ${texNum(fmtForce(Math.abs(eq.P_apoio || 0)))}\\;${forceUnitTex}`} />;{' '}
+                <MathTex tex={`B_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex}`} />;{' '}
+                <MathTex tex={`B_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`} />
+              </>
+            ),
+            result: (
+              <MathTex
+                tex={`P = ${texNum(fmtForce(Math.abs(eq.P_apoio || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; B_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; B_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`}
+              />
+            ),
+            note: 'Parede vertical lisa em A impõe reação horizontal pura (sem atrito); articulação B absorve Bx e By.',
+            tone: 'amber',
+            estimatedHeight: 170,
+          }
+        : hasCentralAxis
+          ? {
+              number: 5,
+              title: 'Momento resultante em torno do eixo central',
+              equation: <MathTex display tex="e = Y_{\text{CP}} - Y_{\text{CG}} \quad | \quad M_{\text{eixo}} = F_R \cdot e" />,
+              variables: (
+                <>
+                  <MathTex tex={`F_R = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex}`} />; <MathTex tex={`e = ${texNum(fmtBr(eq.excentricidadeEixo ?? deltaY, 4, 4))}\\text{ m}`} />
+                </>
+              ),
+              substitution: (
+                <>
+                  <MathTex tex={`M_{\\text{eixo}} = ${texNum(fmtForce(Math.abs(fd.FR_net)))} \\times ${texNum(fmtBr(eq.excentricidadeEixo ?? deltaY, 4, 4))}`} />
+                </>
+              ),
+              result: (
+                <MathTex
+                  tex={`e = ${texNum(fmtBr(eq.excentricidadeEixo ?? deltaY, 4, 4))}\\text{ m} \\;\\;|\\;\\; M_{\\text{eixo}} = ${texNum(fmtBr(Math.abs(eq.M_hidrostatico_eixo || eq.M_hinge || 0) / (isKgf ? g : 1000)))}\\;${momentUnitTex}`}
+                />
+              ),
+              note: 'Momento hidrostático de abertura em torno do eixo horizontal central da comporta.',
+              tone: 'amber',
+              estimatedHeight: 165,
+            }
+          : hasTie
+            ? {
+                number: 5,
+                title: 'Verificação do equilíbrio estático na articulação e tirante',
+                equation: (
+                  <MathTex
+                    display
+                    tex="\Sigma M_{\text{articulação}} = 0 \;\Rightarrow\; F_{\text{tirante}} = \frac{|M_{\text{articulação}}|}{d_{\text{tirante}} \cdot \operatorname{sen}(\alpha)}"
+                  />
+                ),
+                variables: (
+                  <>
+                    <MathTex tex={`s_{\\text{cp}} = ${texNum(fmtBr(fd.s_cp_net, 3, 3))}\\text{ m}`} />; peso próprio <MathTex tex={`P = ${texNum(fmtBr(pesoComporta))}\\text{ N}`} />
+                  </>
+                ),
+                substitution: (
+                  <>
+                    <MathTex tex={`M_{\\text{articulação}} = ${texNum(fmtBr(Math.abs(eq.M_hinge) / (isKgf ? g : 1000)))}\\;${momentUnitTex}`} />; <MathTex tex="F_{\text{tirante}}" /> calculada pelo balanço estático de momentos
+                  </>
+                ),
+                result: (
+                  <MathTex tex={`F_{\\text{tirante}} = ${texNum(fmtForce(Math.abs(eq.F_tie)))}\\;${forceUnitTex}\\;(${texNum(fmtBr(Math.abs(eq.F_tie), 1, 1))}\\text{ N})`} />
+                ),
+                note: pesoComporta > 0
+                  ? 'Momento resultante considera força hidrostática e peso próprio da comporta.'
+                  : 'Peso próprio da comporta não habilitado nesta simulação.',
+                tone: 'amber',
+                estimatedHeight: 170,
+              }
+            : hasHinge
+              ? {
+                  number: 5,
+                  title: 'Equilíbrio de momentos em torno da articulação',
+                  equation: <MathTex display tex="M_{\text{articulação}} = F_R \cdot d_{\text{CP}} \pm M_W" />,
+                  variables: (
+                    <>
+                      <MathTex tex={`F_R = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex}`} />; <MathTex tex={`d_{\\text{CP}} = ${texNum(fmtBr(eq.d_cp_hinge ?? fd.s_cp_net, 3, 3))}\\text{ m}`} />
+                    </>
+                  ),
+                  substitution: (
+                    <>
+                      <MathTex tex={`M_{\\text{articulação}} = ${texNum(fmtBr(Math.abs(eq.M_hinge) / (isKgf ? g : 1000)))}\\;${momentUnitTex}`} />
+                    </>
+                  ),
+                  result: (
+                    <MathTex tex={`M_{\\text{articulação}} = ${texNum(fmtBr(Math.abs(eq.M_hinge) / (isKgf ? g : 1000)))}\\;${momentUnitTex}`} />
+                  ),
+                  note: pesoComporta > 0
+                    ? 'Momento resultante considera força hidrostática e peso próprio da comporta.'
+                    : 'Momento hidrostático resultante calculado em torno do eixo da articulação.',
+                  tone: 'amber',
+                  estimatedHeight: 165,
+                }
+              : {
+                  number: 5,
+                  title: 'Síntese da força hidrostática e centro de pressão',
+                  equation: <MathTex display tex="F_R = \gamma \cdot h_{\text{cg}} \cdot A \quad | \quad h_{\text{cp}} = Y_{\text{CP}} \cdot \operatorname{sen}(\theta)" />,
+                  variables: (
+                    <>
+                      <MathTex tex={`h_{\\text{cg}} = ${texNum(fmtBr(up.h_cg, 3, 3))}\\text{ m}`} />; <MathTex tex={`\\Delta y = ${texNum(fmtBr(deltaY, 4, 4))}\\text{ m}`} />
+                    </>
+                  ),
+                  substitution: (
+                    <>
+                      <MathTex tex={`F_R = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex}`} />; <MathTex tex={`h_{\\text{cp}} = ${texNum(fmtBr(up.h_cp ?? up.h_cg, 3, 3))}\\text{ m}`} />
+                    </>
+                  ),
+                  result: (
+                    <MathTex tex={`F_R = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex} \\;\\;|\\;\\; h_{\\text{cp}} = ${texNum(fmtBr(up.h_cp ?? up.h_cg, 3, 3))}\\text{ m}`} />
+                  ),
+                  note: 'Comporta avaliada diretamente quanto à resultante hidrostática e seu centro de pressão.',
+                  tone: 'amber',
+                  estimatedHeight: 165,
+                };
 
       return [
         {
@@ -974,7 +1494,7 @@ export const RelatorioVisualEureka = ({
             </>
           ),
           result: <MathTex tex={`A = ${texNum(fmtBr(up.area, 4, 4))}\\text{ m}^2 \\;\\;|\\;\\; I_{xx} = ${texNum(fmtBr(Ixx, 5, 5))}\\text{ m}^4`} />,
-          note: 'Área efetiva submersa e momento de inércia centroidal utilizados no cálculo do empuxo.',
+          note: 'Área efetiva submersa e momento de inércia centroidal utilizados no cálculo da força hidrostática.',
           tone: 'slate',
           estimatedHeight: 165,
         },
@@ -1000,22 +1520,13 @@ export const RelatorioVisualEureka = ({
         {
           number: 3,
           title: 'Determinação da força hidrostática resultante',
-          equation: hasDown ? (
-            <MathTex display tex="F_{R,\text{mont}} = p_{\text{cg}} \cdot A \quad | \quad F_{R,\text{líq}} = |F_{R,\text{mont}} - F_{R,\text{jus}}|" />
-          ) : (
-            <MathTex display tex="F_R = p_{\text{cg}} \cdot A = \gamma \cdot h_{\text{cg}} \cdot A" />
-          ),
+          equation: <MathTex display tex="F_R = p_{\text{cg}} \cdot A = \gamma \cdot h_{\text{cg}} \cdot A" />,
           variables: (
             <>
               <MathTex tex={`p_{\\text{cg}} = ${texNum(pCgDisp)}\\;${pUnitTex}`} />; <MathTex tex={`A = ${texNum(fmtBr(up.area, 4, 4))}\\text{ m}^2`} />
-              {hasDown && <>; <MathTex tex={`F_{R,\\text{jus}} = ${texNum(fmtForce(down.FR))}\\;${forceUnitTex}`} /></>}
             </>
           ),
-          substitution: hasDown ? (
-            <MathTex tex={`F_{R,\\text{mont}} = ${texNum(fmtForce(up.FR))}\\;${forceUnitTex}; \\quad F_{R,\\text{líq}} = |${texNum(fmtForce(up.FR))} - ${texNum(fmtForce(down.FR))}|`} />
-          ) : (
-            <MathTex tex={`F_R = ${texNum(pCgDisp)} \\times ${texNum(fmtBr(up.area, 4, 4))}`} />
-          ),
+          substitution: <MathTex tex={`F_R = ${texNum(pCgDisp)} \\times ${texNum(fmtBr(up.area, 4, 4))}`} />,
           result: <MathTex tex={`F_R = ${texNum(fmtForce(Math.abs(fd.FR_net)))}\\;${forceUnitTex}\\;(${texNum(fmtBr(Math.abs(fd.FR_net), 0, 0))}\\text{ N})`} />,
           note: 'Força resultante perpendicular ao plano da comporta.',
           tone: 'green',
@@ -1049,62 +1560,7 @@ export const RelatorioVisualEureka = ({
           tone: 'cyan',
           estimatedHeight: 170,
         },
-        {
-          number: 5,
-          title: eq.apoioParedeAtivo
-            ? 'Equilíbrio estático e reações nos apoios A e B'
-            : 'Verificação do equilíbrio estático na articulação e tirante',
-          equation: eq.apoioParedeAtivo ? (
-            <MathTex
-              display
-              tex="\Sigma M_B = 0 \;\Rightarrow\; P = \frac{F_R \cdot d_{\text{CP},B}}{\Delta y_{BA}} \quad | \quad B_x = P - F_R\operatorname{sen}\theta \quad | \quad B_y = F_R\cos\theta"
-            />
-          ) : (
-            <MathTex
-              display
-              tex="\Sigma M_{\text{articulação}} = 0 \;\Rightarrow\; F_{\text{tirante}} = \frac{|M_{\text{articulação}}|}{d_{\text{tirante}} \cdot \operatorname{sen}(\alpha)}"
-            />
-          ),
-          variables: eq.apoioParedeAtivo ? (
-            <>
-              <MathTex tex={`d_{\\text{CP},B} = ${texNum(fmtBr(Math.max(0, H - fd.s_cp_net), 3, 3))}\\text{ m}`} />;{' '}
-              <MathTex tex={`\\Delta y_{BA} = ${texNum(fmtBr(eq.deltaY_BA || H * Math.sin((theta * Math.PI) / 180), 3, 3))}\\text{ m}`} />
-            </>
-          ) : (
-            <>
-              <MathTex tex={`s_{\\text{cp}} = ${texNum(fmtBr(fd.s_cp_net, 3, 3))}\\text{ m}`} />; peso próprio <MathTex tex={`P = ${texNum(fmtBr(pesoComporta))}\\text{ N}`} />
-            </>
-          ),
-          substitution: eq.apoioParedeAtivo ? (
-            <>
-              <MathTex tex={`P = ${texNum(fmtForce(Math.abs(eq.P_apoio || 0)))}\\;${forceUnitTex}`} />;{' '}
-              <MathTex tex={`B_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex}`} />;{' '}
-              <MathTex tex={`B_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`} />
-            </>
-          ) : Math.abs(eq.M_hinge || 0) > 1e-6 || Math.abs(eq.F_tie || 0) > 1e-6 ? (
-            <>
-              <MathTex tex={`M_{\\text{articulação}} = ${texNum(fmtBr(Math.abs(eq.M_hinge) / (isKgf ? g : 1000)))}\\;${momentUnitTex}`} />; <MathTex tex="F_{\text{tirante}}" /> calculada pelo balanço estático de momentos
-            </>
-          ) : (
-            'Sem solicitação ativa no tirante ou articulação configurada sem momento líquido externo.'
-          ),
-          result: eq.apoioParedeAtivo ? (
-            <MathTex
-              tex={`P = ${texNum(fmtForce(Math.abs(eq.P_apoio || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; B_x = ${texNum(fmtForce(Math.abs(eq.Rx_hinge || 0)))}\\;${forceUnitTex} \\;\\;|\\;\\; B_y = ${texNum(fmtForce(Math.abs(eq.Ry_hinge || 0)))}\\;${forceUnitTex}`}
-            />
-          ) : Math.abs(eq.F_tie || 0) > 1e-6 ? (
-            <MathTex tex={`F_{\\text{tirante}} = ${texNum(fmtForce(Math.abs(eq.F_tie)))}\\;${forceUnitTex}\\;(${texNum(fmtBr(Math.abs(eq.F_tie), 1, 1))}\\text{ N})`} />
-          ) : (
-            <MathTex tex={`M_{\\text{articulação}} = ${texNum(fmtBr(Math.abs(eq.M_hinge) / (isKgf ? g : 1000)))}\\;${momentUnitTex} \\;\\;|\\;\\; F_{\\text{tirante}} = 0{,}00\\;${forceUnitTex}`} />
-          ),
-          note: eq.apoioParedeAtivo
-            ? 'Parede vertical lisa em A impõe reação horizontal pura (sem atrito); articulação B absorve Bx e By.'
-            : pesoComporta > 0
-              ? 'Momento resultante considera empuxo hidrostático e peso próprio da comporta.'
-              : 'Peso próprio da comporta não habilitado nesta simulação.',
-          tone: 'amber',
-          estimatedHeight: 170,
-        },
+        singleStep5,
       ];
     }
 
@@ -1517,7 +1973,7 @@ export const RelatorioVisualEureka = ({
           number: 3,
           title: 'Centroide da Superfície',
           explanation:
-            'O centróide (CG) representa o centro geométrico da área molhada da comporta. Sua profundidade vertical e seu momento de inércia centroidal governam tanto a magnitude do empuxo quanto a excentricidade da resultante.',
+            'O centróide (CG) representa o centro geométrico da área molhada da comporta. Sua profundidade vertical e seu momento de inércia centroidal governam tanto a magnitude da força hidrostática quanto a excentricidade da resultante.',
           equation: <MathTex display tex="h_{\text{cg}} = Y_{\text{CG}} \cdot \operatorname{sen}(\theta) \quad | \quad I_{xx,\text{ret}} = \frac{B \cdot H^3}{12}" />,
           variables: (
             <>
@@ -1547,7 +2003,7 @@ export const RelatorioVisualEureka = ({
           number: 5,
           title: 'Braço de Alavanca',
           explanation:
-            'O braço de alavanca é a distância perpendicular entre a linha de ação de cada força (empuxo resultante, peso próprio ou tração no tirante) e o eixo da articulação ou apoio.',
+            'O braço de alavanca é a distância perpendicular entre a linha de ação de cada força (força hidrostática resultante, peso próprio ou tração no tirante) e o eixo da articulação ou apoio.',
           equation: <MathTex display tex="M = F \cdot d_{\perp}" />,
           variables: (
             <>
@@ -1732,17 +2188,29 @@ export const RelatorioVisualEureka = ({
   const measurePassesRef = React.useRef(0);
   const [measuredMetrics, setMeasuredMetrics] = React.useState(null);
 
+  React.useEffect(() => {
+    measurePassesRef.current = 0;
+    setMeasuredMetrics(null);
+  }, [simulacao]);
+
+  const qualParagraphs = getAnaliseQualitativaParagraphs();
+  const qualPage1Count = measuredMetrics?.qualPage1Count ?? qualParagraphs.length;
+  const qualPage1Paragraphs = qualParagraphs.slice(0, qualPage1Count);
+  const qualOverflowParagraphs = qualParagraphs.slice(qualPage1Count);
+
   const memorialSteps = buildMemorialSteps();
   const theoryConcepts = buildTheoryConcepts();
 
   const contentPages = paginarConteudoContinuo({
+    qualitativeParagraphs: qualOverflowParagraphs,
+    qualitativeIsContinuation: qualPage1Count > 0,
     memorialSteps,
     theoryConcepts,
     measuredHeights: measuredMetrics?.heights || {},
     pageBudget: measuredMetrics?.pageBudget || 932,
   });
 
-  const currentSignature = signatureOfPages(contentPages);
+  const currentSignature = signatureOfPages(contentPages, qualPage1Count);
 
   React.useLayoutEffect(() => {
     if (typeof window === 'undefined' || !rootRef.current) return undefined;
@@ -1750,7 +2218,7 @@ export const RelatorioVisualEureka = ({
     let cancelled = false;
 
     const recalibrateFromDom = () => {
-      if (cancelled || !rootRef.current || measurePassesRef.current >= 4) return;
+      if (cancelled || !rootRef.current || measurePassesRef.current >= 5) return;
       const rootEl = rootRef.current;
 
       const mainEl = rootEl.querySelector('[data-measure-main="true"]');
@@ -1772,6 +2240,10 @@ export const RelatorioVisualEureka = ({
         }
       });
 
+      const qualHeader = rootEl.querySelector('[data-measure-header="qual"]');
+      if (qualHeader) {
+        heights['header-qual'] = Math.ceil(qualHeader.getBoundingClientRect().height) + 8;
+      }
       const memHeader = rootEl.querySelector('[data-measure-header="memorial"]');
       if (memHeader) {
         heights['header-memorial'] = Math.ceil(memHeader.getBoundingClientRect().height) + 8;
@@ -1781,16 +2253,58 @@ export const RelatorioVisualEureka = ({
         heights['header-theory'] = Math.ceil(theoryHeader.getBoundingClientRect().height) + 8;
       }
 
+      // Verifica se a Página 1 comporta a Seção 4 (Análise Qualitativa) sem cortar ou comprimir o rodapé
+      let nextQualPage1Count = qualPage1Count;
+      const page1El = rootEl.querySelector('[data-page1-container="true"]');
+      const page1MainEl = rootEl.querySelector('[data-page1-main="true"]');
+      const page1HeaderEl = page1El?.querySelector('header');
+      const page1FooterEl = rootEl.querySelector('[data-page1-footer="true"]');
+
+      if (page1El && page1MainEl && qualPage1Count > 0) {
+        const p1TotalH = page1El.clientHeight || 1123;
+        const p1HeaderH = page1HeaderEl?.getBoundingClientRect().height || 96;
+        const p1FooterH = page1FooterEl?.getBoundingClientRect().height || 54;
+        const maxMainHeight = Math.floor(p1TotalH - p1HeaderH - p1FooterH);
+
+        const mainTop = page1MainEl.getBoundingClientRect().top;
+        const mainCS = window.getComputedStyle(page1MainEl);
+        const mainPadBottom = parseFloat(mainCS.paddingBottom) || 0;
+        const lastMainChild = page1MainEl.lastElementChild;
+        const naturalBottom = lastMainChild
+          ? lastMainChild.getBoundingClientRect().bottom + mainPadBottom
+          : mainTop;
+        const neededMainHeight = Math.ceil(Math.max(page1MainEl.scrollHeight, naturalBottom - mainTop));
+
+        if (neededMainHeight > maxMainHeight) {
+          const pNodes = Array.from(rootEl.querySelectorAll('[data-page1-qual-p]'));
+          let fitting = 0;
+          for (let i = 0; i < pNodes.length; i += 1) {
+            const willOverflowAfter = i < qualParagraphs.length - 1;
+            const reserveBottom = willOverflowAfter ? 26 : 10;
+            const allowedBottom = mainTop + maxMainHeight - mainPadBottom - reserveBottom;
+            if (pNodes[i].getBoundingClientRect().bottom <= allowedBottom) {
+              fitting += 1;
+            } else {
+              break;
+            }
+          }
+          nextQualPage1Count = fitting;
+        }
+      }
+
+      const nextOverflow = qualParagraphs.slice(nextQualPage1Count);
       const nextPages = paginarConteudoContinuo({
+        qualitativeParagraphs: nextOverflow,
+        qualitativeIsContinuation: nextQualPage1Count > 0,
         memorialSteps,
         theoryConcepts,
         measuredHeights: heights,
         pageBudget,
       });
 
-      if (signatureOfPages(nextPages) !== currentSignature) {
+      if (signatureOfPages(nextPages, nextQualPage1Count) !== currentSignature) {
         measurePassesRef.current += 1;
-        setMeasuredMetrics({ heights, pageBudget });
+        setMeasuredMetrics({ heights, pageBudget, qualPage1Count: nextQualPage1Count });
       }
     };
 
@@ -1839,6 +2353,7 @@ export const RelatorioVisualEureka = ({
 
       {/* ── PÁGINA 1: VISÃO GERAL DA SIMULAÇÃO ── */}
       <div
+        data-page1-container="true"
         className="pdf-page mx-auto flex flex-col overflow-hidden font-sans text-[#27446f]"
         style={{
           width: '794px',
@@ -1853,7 +2368,10 @@ export const RelatorioVisualEureka = ({
           documentKindText="Material gerado automaticamente"
         />
 
-        <main className="flex flex-1 flex-col px-[26px] pb-[10px] pt-[12px]">
+        <main
+          data-page1-main="true"
+          className="flex min-h-0 flex-1 flex-col px-[26px] pb-[10px] pt-[12px]"
+        >
           <InfoGeralCard />
 
           <section className="mt-[10px] shrink-0">
@@ -1936,15 +2454,21 @@ export const RelatorioVisualEureka = ({
                 )}
                 {dados.tipo === 'comportas' && (
                   <>
-                    <FormulaRow label="Pressão no CG:">
-                      <MathTex tex="p_{\text{cg}} = \gamma \cdot h_{\text{cg}}" />
-                    </FormulaRow>
                     <FormulaRow label="Força Resultante:">
                       <MathTex tex="F_R = \gamma \cdot h_{\text{cg}} \cdot A" />
                     </FormulaRow>
                     <FormulaRow label="Centro de Pressão:">
                       <MathTex tex="Y_{\text{CP}} = Y_{\text{CG}} + \frac{I_{xx}}{A \cdot Y_{\text{CG}}}" />
                     </FormulaRow>
+                    {dados.fluidoJusante?.ativo || dados.analyzedResults?.equilibrium?.apoioFundoAtivo ? (
+                      <FormulaRow label="Equilíbrio em A:">
+                        <MathTex tex="\Sigma M_A = M_{1,A} + M_{W,A} - M_{2,A} = 0" />
+                      </FormulaRow>
+                    ) : (
+                      <FormulaRow label="Pressão no CG:">
+                        <MathTex tex="p_{\text{cg}} = \gamma \cdot h_{\text{cg}}" />
+                      </FormulaRow>
+                    )}
                   </>
                 )}
                 {dados.tipo === 'barragens' && (
@@ -2034,58 +2558,172 @@ export const RelatorioVisualEureka = ({
                     </div>
                   </>
                 )}
-                {dados.tipo === 'comportas' && (
-                  <>
-                    <ResultRow
-                      label={<>Força Resultante (<MathTex tex="F_R" />):</>}
-                      value={
-                        dados.analyzedResults
-                          ? <MathTex tex={`${texNum(fmtBr(Math.abs(dados.analyzedResults.forceData.FR_net) / 1000))}\\text{ kN}`} />
-                          : <MathTex tex="0{,}00\text{ kN}" />
-                      }
-                      tone="green"
-                    />
-                    <ResultRow
-                      label={<>Posição (<MathTex tex="s_{\text{cp}}" />):</>}
-                      value={
-                        dados.analyzedResults
-                          ? <MathTex tex={`${texNum(fmtBr(dados.analyzedResults.forceData.s_cp_net))}\\text{ m}`} />
-                          : <MathTex tex="0{,}00\text{ m}" />
-                      }
-                      tone="blue"
-                    />
-                    {dados.analyzedResults?.equilibrium?.apoioParedeAtivo ? (
+                {dados.tipo === 'comportas' && (() => {
+                  const arGate = dados.analyzedResults;
+                  const fdGate = arGate?.forceData;
+                  const eqGate = arGate?.equilibrium;
+                  const isDualGate = Boolean(dados.fluidoJusante?.ativo || (fdGate?.down?.FR ?? 0) > 1e-3);
+
+                  if (isDualGate) {
+                    const upLabel = dados.fluidoMontante?.nome || 'Montante';
+                    const downLabel = dados.fluidoJusante?.nome || 'Jusante';
+                    const hasDownAnalyzed = Boolean(fdGate?.up && fdGate?.down);
+                    return (
                       <>
                         <ResultRow
-                          label={<>Reação em A (<MathTex tex="P" />):</>}
+                          label={<>Face 1 ({upLabel}):</>}
                           value={
-                            <MathTex tex={`${texNum(fmtBr(Math.abs(dados.analyzedResults.equilibrium.P_apoio || 0) / 1000))}\\text{ kN}`} />
-                          }
-                          tone="red"
-                        />
-                        <ResultRow
-                          label={<>Reações em B (<MathTex tex="B_x, B_y" />):</>}
-                          value={
-                            <MathTex
-                              tex={`${texNum(fmtBr(Math.abs(dados.analyzedResults.equilibrium.Rx_hinge || 0) / 1000))}\\text{ / }${texNum(fmtBr(Math.abs(dados.analyzedResults.equilibrium.Ry_hinge || 0) / 1000))}\\text{ kN}`}
-                            />
+                            hasDownAnalyzed
+                              ? <MathTex tex={`${texNum(fmtBr(fdGate.up.FR / 1000))}\\text{ kN} \\;(|\\; h_{\\text{cp}} = ${texNum(fmtBr(fdGate.up.h_cp ?? fdGate.up.h_cg, 3, 3))}\\text{ m})`} />
+                              : '-'
                           }
                           tone="blue"
                         />
+                        <ResultRow
+                          label={<>Face 2 ({downLabel}):</>}
+                          value={
+                            hasDownAnalyzed
+                              ? <MathTex tex={`${texNum(fmtBr(fdGate.down.FR / 1000))}\\text{ kN} \\;(|\\; h_{\\text{cp}} = ${texNum(fmtBr(fdGate.down.h_cp ?? fdGate.down.h_cg, 3, 3))}\\text{ m})`} />
+                              : '-'
+                          }
+                          tone="blue"
+                        />
+                        <ResultRow
+                          label={<>Resultante Líquida (<MathTex tex="F_{R,\text{líq}}" />):</>}
+                          value={
+                            hasDownAnalyzed
+                              ? <MathTex tex={`${texNum(fmtBr(Math.abs(fdGate.FR_net) / 1000))}\\text{ kN} \\;(s = ${texNum(fmtBr(fdGate.s_cp_net, 3, 3))}\\text{ m})`} />
+                              : '-'
+                          }
+                          tone="green"
+                        />
+                        {(eqGate?.M_W_A ?? 0) > 1e-6 && (
+                          <ResultRow
+                            label={<>Momento do Peso (<MathTex tex="M_{W,A}" />):</>}
+                            value={<MathTex tex={`${texNum(fmtBr(eqGate.M_W_A))}\\text{ N}\\cdot\\text{m}`} />}
+                            tone="blue"
+                          />
+                        )}
+                        {dados.apoios?.resolverProfundidadeRbZero || eqGate?.resolverProfundidadeRbZero ? (
+                          <ResultRow
+                            label={<>Nível de Equilíbrio (<MathTex tex="R_B = 0" />):</>}
+                            value={
+                              eqGate?.h_jusante_eq !== undefined
+                                ? <MathTex tex={`h = ${texNum(fmtBr(eqGate.h_jusante_eq, 3, 3))}\\text{ m}`} />
+                                : '-'
+                            }
+                            tone="red"
+                          />
+                        ) : eqGate?.apoioFundoAtivo ? (
+                          <ResultRow
+                            label={<>Reação em B (<MathTex tex="R_B" />):</>}
+                            value={<MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.R_B || 0) / 1000))}\\text{ kN}`} />}
+                            tone="red"
+                          />
+                        ) : (
+                          <ResultRow
+                            label={<>Momento em A (<MathTex tex="M_A" />):</>}
+                            value={
+                              eqGate
+                                ? <MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.M_hinge || 0) / 1000))}\\text{ kN}\\cdot\\text{m}`} />
+                                : '-'
+                            }
+                            tone="red"
+                          />
+                        )}
                       </>
-                    ) : (
+                    );
+                  }
+
+                  const hasTieGate = Boolean(dados.apoios?.temTirante || Math.abs(eqGate?.F_tie || 0) > 1e-6);
+                  const hasHingeGate = Boolean(dados.apoios?.articulacao && dados.apoios.articulacao !== 'NONE');
+
+                  return (
+                    <>
                       <ResultRow
-                        label={<>Força no Tirante (<MathTex tex="F_{\text{tirante}}" />):</>}
+                        label={<>Força Resultante (<MathTex tex="F_R" />):</>}
                         value={
-                          dados.analyzedResults?.equilibrium
-                            ? <MathTex tex={`${texNum(fmtBr(Math.abs(dados.analyzedResults.equilibrium.F_tie) / 1000))}\\text{ kN}`} />
-                            : '-'
+                          arGate
+                            ? <MathTex tex={`${texNum(fmtBr(Math.abs(fdGate.FR_net) / 1000))}\\text{ kN}`} />
+                            : <MathTex tex="0{,}00\text{ kN}" />
                         }
-                        tone="red"
+                        tone="green"
                       />
-                    )}
-                  </>
-                )}
+                      <ResultRow
+                        label={<>Posição (<MathTex tex="s_{\text{cp}}" />):</>}
+                        value={
+                          arGate
+                            ? <MathTex tex={`${texNum(fmtBr(fdGate.s_cp_net))}\\text{ m}`} />
+                            : <MathTex tex="0{,}00\text{ m}" />
+                        }
+                        tone="blue"
+                      />
+                      {eqGate?.apoioParedeAtivo ? (
+                        <>
+                          <ResultRow
+                            label={<>Reação em A (<MathTex tex="P" />):</>}
+                            value={
+                              <MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.P_apoio || 0) / 1000))}\\text{ kN}`} />
+                            }
+                            tone="red"
+                          />
+                          <ResultRow
+                            label={<>Reações em B (<MathTex tex="B_x, B_y" />):</>}
+                            value={
+                              <MathTex
+                                tex={`${texNum(fmtBr(Math.abs(eqGate.Rx_hinge || 0) / 1000))}\\text{ / }${texNum(fmtBr(Math.abs(eqGate.Ry_hinge || 0) / 1000))}\\text{ kN}`}
+                              />
+                            }
+                            tone="blue"
+                          />
+                        </>
+                      ) : eqGate?.eixoCentralAtivo ? (
+                        <>
+                          <ResultRow
+                            label={<>Excentricidade (<MathTex tex="e" />):</>}
+                            value={<MathTex tex={`${texNum(fmtBr(eqGate.excentricidadeEixo ?? 0, 4, 4))}\\text{ m}`} />}
+                            tone="blue"
+                          />
+                          <ResultRow
+                            label={<>Momento no Eixo (<MathTex tex="M_{\text{eixo}}" />):</>}
+                            value={<MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.M_hidrostatico_eixo || eqGate.M_hinge || 0) / 1000))}\\text{ kN}\\cdot\\text{m}`} />}
+                            tone="red"
+                          />
+                        </>
+                      ) : hasTieGate ? (
+                        <ResultRow
+                          label={<>Força no Tirante (<MathTex tex="F_{\text{tirante}}" />):</>}
+                          value={
+                            eqGate
+                              ? <MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.F_tie) / 1000))}\\text{ kN}`} />
+                              : '-'
+                          }
+                          tone="red"
+                        />
+                      ) : hasHingeGate ? (
+                        <ResultRow
+                          label={<>Momento na Articulação (<MathTex tex="M" />):</>}
+                          value={
+                            eqGate
+                              ? <MathTex tex={`${texNum(fmtBr(Math.abs(eqGate.M_hinge || 0) / 1000))}\\text{ kN}\\cdot\\text{m}`} />
+                              : '-'
+                          }
+                          tone="red"
+                        />
+                      ) : (
+                        <ResultRow
+                          label={<>Profundidade do CP (<MathTex tex="h_{\text{cp}}" />):</>}
+                          value={
+                            fdGate?.up
+                              ? <MathTex tex={`${texNum(fmtBr(fdGate.up.h_cp ?? fdGate.up.h_cg, 3, 3))}\\text{ m}`} />
+                              : '-'
+                          }
+                          tone="red"
+                        />
+                      )}
+                    </>
+                  );
+                })()}
                 {dados.tipo === 'barragens' && (() => {
                   const arDam = dados.analyzedResults;
                   const stDam = arDam?.stabilityData;
@@ -2186,26 +2824,48 @@ export const RelatorioVisualEureka = ({
             </Card>
           </div>
 
-          <Card className="mt-[10px] shrink-0 px-[12px] py-[9px]">
-            <SectionTitle icon={ShieldCheck} number="4">
-              Análise Qualitativa
-            </SectionTitle>
-            <div className="flex min-h-[36px] items-center justify-center rounded-[8px] bg-[#f8fbff] px-[12px] py-[7px] text-center text-[10.5px] font-medium leading-[1.45] text-[#3b557c]">
-              {analiseQualitativa()}
-            </div>
-          </Card>
+          {qualPage1Paragraphs.length > 0 && (
+            <Card data-page1-qual="true" className="mt-[10px] shrink-0 px-[12px] py-[9px]">
+              <SectionTitle icon={ShieldCheck} number="4">
+                Análise Qualitativa
+              </SectionTitle>
+              <div className="flex min-h-[36px] flex-col items-center justify-center gap-[5px] rounded-[8px] bg-[#f8fbff] px-[12px] py-[7px] text-center text-[10.5px] font-medium leading-[1.45] text-[#3b557c]">
+                {qualPage1Paragraphs.map((para) => (
+                  <p key={para.id} data-page1-qual-p={para.id} className="m-0">
+                    {para.content}
+                  </p>
+                ))}
+                {qualOverflowParagraphs.length > 0 && (
+                  <p className="m-0 text-[9.5px] font-bold italic text-[#2563eb]">
+                    (Continua na página seguinte)
+                  </p>
+                )}
+              </div>
+            </Card>
+          )}
         </main>
 
-        <ReportFooter heightClass="h-[54px]" />
+        <div data-page1-footer="true" className="shrink-0">
+          <ReportFooter heightClass="h-[54px]" />
+        </div>
       </div>
 
-      {/* ── PÁGINAS 2+: MEMORIAL DE CÁLCULO E RESUMO TEÓRICO (FLUXO CONTÍNUO SEM QUEBRA FORÇADA) ── */}
+      {/* ── PÁGINAS 2+: ANÁLISE QUALITATIVA (SE TRANSBORDAR), MEMORIAL DE CÁLCULO E RESUMO TEÓRICO ── */}
       {contentPages.map((pageData, pageIndex) => {
+        const hasQual = Boolean(pageData.qualitative);
         const hasMem = Boolean(pageData.memorial);
         const hasTheory = Boolean(pageData.theory);
 
         let headerSubtitle = 'MATERIAL DE ESTUDO — Resumo Teórico';
-        if (hasMem && hasTheory) {
+        if (hasQual && hasMem) {
+          headerSubtitle = 'MATERIAL DE ESTUDO — Análise Qualitativa e Memorial de Cálculo';
+        } else if (hasQual && hasTheory) {
+          headerSubtitle = 'MATERIAL DE ESTUDO — Análise Qualitativa e Resumo Teórico';
+        } else if (hasQual) {
+          headerSubtitle = pageData.qualitative.isContinuation
+            ? 'MATERIAL DE ESTUDO — Análise Qualitativa (Continuação)'
+            : 'MATERIAL DE ESTUDO — Análise Qualitativa';
+        } else if (hasMem && hasTheory) {
           headerSubtitle = pageData.memorial.isContinuation
             ? 'MATERIAL DE ESTUDO — Memorial (Continuação) e Resumo Teórico'
             : 'MATERIAL DE ESTUDO — Memorial de Cálculo e Resumo Teórico';
@@ -2245,8 +2905,31 @@ export const RelatorioVisualEureka = ({
 
             <main
               data-measure-main="true"
-              className="flex flex-1 flex-col px-[26px] pb-[10px] pt-[12px]"
+              className="flex min-h-0 flex-1 flex-col px-[26px] pb-[10px] pt-[12px]"
             >
+              {hasQual && (
+                <Card className="mb-[10px] shrink-0 px-[12px] py-[9px]">
+                  <div data-measure-header="qual">
+                    <SectionTitle icon={ShieldCheck} number="4">
+                      {pageData.qualitative.isContinuation
+                        ? 'Análise Qualitativa (Continuação)'
+                        : 'Análise Qualitativa'}
+                    </SectionTitle>
+                  </div>
+                  <div className="flex min-h-[36px] flex-col items-center justify-center gap-[6px] rounded-[8px] bg-[#f8fbff] px-[12px] py-[8px] text-center text-[10.5px] font-medium leading-[1.45] text-[#3b557c]">
+                    {pageData.qualitative.paragraphs.map((para) => (
+                      <p
+                        key={para.id}
+                        data-measure-id={`qual-p-${para.id}`}
+                        className="m-0"
+                      >
+                        {para.content}
+                      </p>
+                    ))}
+                  </div>
+                </Card>
+              )}
+
               {hasMem && (
                 <section className="flex shrink-0 flex-col">
                   <div

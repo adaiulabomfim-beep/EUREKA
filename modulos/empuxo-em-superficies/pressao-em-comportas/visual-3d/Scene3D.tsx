@@ -1335,7 +1335,7 @@ export const Scene3D: React.FC<Scene3DProps> = (props) => {
                       className="w-1.5 h-1.5 rounded-full"
                       style={{ backgroundColor: ESTILOS_VETOR_3D.resultantColor }}
                     ></span>
-                    <span>{hasVerticalWallHingeA ? `F_R = ${force_disp}` : `E = ${force_disp}`}</span>
+                    <span>{`F_R = ${force_disp}`}</span>
                   </div>
                 </Html>
               </group>

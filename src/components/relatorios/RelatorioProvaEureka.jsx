@@ -8,6 +8,7 @@ import {
 
 import { formatarDadosSimulacao } from '../../utils/exportacao/formatarDadosSimulacao';
 import { montarEnunciado } from '../../utils/exportacao/montarEnunciado';
+import { MathTex } from '../ui/MathTex';
 import {
   SectionTitle,
   Card,
@@ -115,12 +116,24 @@ export const RelatorioProvaEureka = ({
 
               {dados.tipo === 'comportas' && (
                 <>
-                  <QuestionItem letter="a">Calcule a profundidade do centróide (h_cg).</QuestionItem>
+                  <QuestionItem letter="a">
+                    Calcule a profundidade do centróide (<MathTex tex="h_{\text{cg}}" />).
+                  </QuestionItem>
                   <QuestionItem letter="b">Calcule a força hidrostática resultante atuante na comporta.</QuestionItem>
-                  <QuestionItem letter="c">Determine a profundidade do centro de pressão (h_cp).</QuestionItem>
+                  <QuestionItem letter="c">
+                    Determine a profundidade do centro de pressão (<MathTex tex="h_{\text{cp}}" />).
+                  </QuestionItem>
                   <QuestionItem letter="d">Determine o braço de alavanca da força hidrostática em relação à articulação.</QuestionItem>
                   <QuestionItem letter="e">Caso aplicável, calcule o peso da comporta.</QuestionItem>
-                  <QuestionItem letter="f">Através da equação de momentos, dimensione a força mínima no tirante para que ocorra equilíbrio.</QuestionItem>
+                  <QuestionItem letter="f">
+                    {dados.apoios?.apoioFundoLiso && dados.apoios?.resolverProfundidadeRbZero
+                      ? <>Através do equilíbrio de momentos em relação à articulação <MathTex tex="A" />, determine a profundidade <MathTex tex="h" /> do fluido a jusante para que a força de contato em <MathTex tex="B" /> seja nula (<MathTex tex="R_B = 0" />).</>
+                      : dados.apoios?.apoioParedeLisa
+                      ? <>Através das equações de equilíbrio estático, determine a reação na parede lisa (<MathTex tex="P" />) e as reações na articulação <MathTex tex="B" />.</>
+                      : dados.apoios?.eixoRotacaoCentral
+                      ? 'Determine o momento necessário no eixo central para abrir a comporta.'
+                      : 'Através da equação de momentos, dimensione a força mínima no tirante para que ocorra equilíbrio.'}
+                  </QuestionItem>
                 </>
               )}
 

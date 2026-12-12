@@ -2947,7 +2947,7 @@ export const Vista2D: React.FC<Vista2DProps> = (props) => {
       );
       line2 = (
         <>
-          h<tspan baselineShift="sub" fontSize="7.5">CP</tspan> = {h_CP.toFixed(3)} m  |  Empuxo = {force_disp}
+          h<tspan baselineShift="sub" fontSize="7.5">CP</tspan> = {h_CP.toFixed(3)} m  |  Força Hidrostática = {force_disp}
         </>
       );
       color = '#dc2626';

@@ -531,7 +531,7 @@ export const PainelResultados: React.FC<PainelResultadosProps> = ({
           ) : isFloorSupport ? (
             <>
               <ResultsCard
-                title={<>Empuxo na Face Esquerda — Glicerina (<Var base="F" sub="g" />)</>}
+                title={<>Força Hidrostática na Face Esquerda — Glicerina (<Var base="F" sub="g" />)</>}
                 value={
                   analyzedResults
                     ? isKgf
@@ -555,7 +555,7 @@ export const PainelResultados: React.FC<PainelResultadosProps> = ({
               />
 
               <ResultsCard
-                title={<>Empuxo na Face Direita — Água (<Var base="F" sub="a" />)</>}
+                title={<>Força Hidrostática na Face Direita — Água (<Var base="F" sub="a" />)</>}
                 value={
                   analyzedResults
                     ? isKgf

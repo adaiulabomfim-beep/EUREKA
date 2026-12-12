@@ -34,7 +34,7 @@ export const PRESETS: { [key: string]: PresetComporta } = {
     title: 'Simulação 1 – Comporta Retangular Inclinada sob Pressão de Óleo',
     subtitle: 'b = 3,00 m | L = 1,80 m | h_topo = 1,50 m | θ = 60° | d = 0,85',
     enunciado:
-      'Uma comporta plana retangular AB, com largura de 3,00 m e comprimento inclinado de 1,80 m, está submetida à pressão de óleo cuja densidade relativa é d = 0,85. A comporta encontra-se inclinada a 60° em relação à horizontal, com seu bordo superior a 1,50 m abaixo da superfície livre. Determine o empuxo hidrostático e a localização do centro de pressão.',
+      'Uma comporta plana retangular AB, com largura de 3,00 m e comprimento inclinado de 1,80 m, está submetida à pressão de óleo cuja densidade relativa é d = 0,85. A comporta encontra-se inclinada a 60° em relação à horizontal, com seu bordo superior a 1,50 m abaixo da superfície livre. Determine a força hidrostática resultante e a localização do centro de pressão.',
     sistemaUnidades: SistemaUnidades.TECNICO_KGF,
     fluidoMontante: { chave: 'personalizado', nivel: 3.5, densidade: 850, gravidade: 9.81 },
     fluidoJusante: { chave: 'agua', nivel: 0, densidade: 1000, gravidade: 9.81, ativo: false },

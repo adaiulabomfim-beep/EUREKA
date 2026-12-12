@@ -1,6 +1,7 @@
 import React from 'react';
 import { CalendarDays, FileText, UserRound, Cuboid, ListChecks } from 'lucide-react';
 import { LogoEureka } from '../ui/LogoEureka';
+import { MathTex } from '../ui/MathTex';
 import { obterDimensoesLimpas } from '../../utils/exportacao/formatarDadosSimulacao';
 
 export const SectionTitle = ({ icon: Icon, children, number }) => (
@@ -167,6 +168,83 @@ export const buildSimulationDataRows = (
     rows.push({ label: labelNode, value });
   };
 
+  if (dados.tipo === 'comportas' && dados.fluidoJusante?.ativo) {
+    const f1 = dados.fluidoMontante || {};
+    const f2 = dados.fluidoJusante || {};
+    const ap = dados.apoios || {};
+    const fmtNum = (val, min = 2, max = 2) =>
+      Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: min, maximumFractionDigits: max });
+
+    const isInclinedGate = dimsLimpas.some(
+      (d) => d.key === 'Inclinação' && !String(d.value).startsWith('90')
+    );
+
+    pushUniqueRow('Geometria do objeto', 'Geometria do objeto:', dados.geometriaNome);
+    dimsLimpas.forEach((d) => {
+      if (d.key === 'Altura' && isInclinedGate) {
+        pushUniqueRow('Comprimento (L)', 'Comprimento (L):', d.value);
+      } else if (d.key === 'Base/Largura') {
+        pushUniqueRow('Largura (b)', 'Largura:', d.value);
+      } else {
+        pushUniqueRow(d.label, `${d.label}:`, d.value);
+      }
+    });
+
+    pushUniqueRow('Fluido 1 (montante)', 'Fluido 1 (montante):', f1.nome || 'Fluido 1');
+    pushUniqueRow(
+      'Massa específica 1',
+      <>Massa específica - Fluido 1 (&rho;<sub>1</sub>):</>,
+      `${fmtNum(f1.densidade ?? dados.densidadeFluido, 0, 2)} kg/m³`
+    );
+    pushUniqueRow(
+      'Nível (Fluido 1)',
+      'Nível - Fluido 1 (montante):',
+      `${fmtNum(f1.nivel ?? dados.alturaSubmersa, 2, 2)} m`
+    );
+
+    pushUniqueRow('Fluido 2 (jusante)', 'Fluido 2 (jusante):', f2.nome || 'Fluido 2');
+    pushUniqueRow(
+      'Massa específica 2',
+      <>Massa específica - Fluido 2 (&rho;<sub>2</sub>):</>,
+      `${fmtNum(f2.densidade, 0, 2)} kg/m³`
+    );
+
+    let nivelF2Text = `${fmtNum(f2.nivel, 2, 2)} m`;
+    if (ap.resolverProfundidadeRbZero) {
+      const hEq = dados.analyzedResults?.equilibrium?.h_jusante_eq ?? f2.hEquilibrioRbZero;
+      nivelF2Text = dados.isAnalyzed && hEq !== undefined
+        ? <>{fmtNum(hEq, 3, 3)} m (<MathTex tex="R_B = 0" />)</>
+        : <>Incógnita <MathTex tex="h" /> (<MathTex tex="R_B = 0" />)</>;
+    }
+    pushUniqueRow('Nível (Fluido 2)', 'Nível - Fluido 2 (jusante):', nivelF2Text);
+
+    if (dados.pesoProprioAtivo && Number(dados.massaComporta) > 0) {
+      pushUniqueRow('Massa da comporta', 'Massa da comporta (m):', `${fmtNum(dados.massaComporta, 0, 2)} kg`);
+      pushUniqueRow(
+        'Peso próprio',
+        'Peso próprio (W):',
+        `${fmtNum(dados.pesoProprio ?? dados.peso, 2, 2)} N`
+      );
+    }
+
+    let condApoio = 'Sem articulação';
+    if (ap.apoioFundoLiso && ap.articulacao === 'TOP') {
+      condApoio = 'Articulada em A; fundo liso em B';
+    } else if (ap.apoioParedeLisa) {
+      condApoio = 'Parede lisa em A; articulada em B';
+    } else if (ap.eixoRotacaoCentral) {
+      condApoio = 'Eixo horizontal central';
+    } else if (ap.temTirante) {
+      condApoio = ap.articulacao === 'BOTTOM' ? 'Articulada na base; tirante' : 'Articulada no topo; tirante';
+    } else if (ap.articulacao && ap.articulacao !== 'NONE') {
+      condApoio = ap.articulacao === 'TOP' ? 'Articulada no topo (A)' : 'Articulada na base (B)';
+    }
+    pushUniqueRow('Condição de apoio', 'Condição de apoio:', condApoio);
+    pushUniqueRow('Aceleração da gravidade', 'Aceleração da gravidade (g):', dados.gravidade);
+
+    return rows;
+  }
+
   pushUniqueRow('Geometria do objeto', 'Geometria do objeto:', dados.geometriaNome);
   dimsLimpas.forEach((d) => {
     pushUniqueRow(d.label, `${d.label}:`, d.value);
@@ -194,8 +272,8 @@ export const buildSimulationDataRows = (
   }
 
   pushUniqueRow(
-    'Densidade do fluido',
-    <>Densidade do fluido (&rho;<sub>f</sub>):</>,
+    'Massa específica do fluido',
+    <>Massa específica do fluido (&rho;<sub>f</sub>):</>,
     dados.densidadeFluidoFmt
   );
 
@@ -211,9 +289,13 @@ export const buildSimulationDataRows = (
   }
 
   if (dados.tipo !== 'corpos-imersos') {
+    const fluidName = dados.fluidoMontante?.nome;
+    const nivelLabel = dados.tipo === 'comportas' && fluidName
+      ? `Nível a montante (${fluidName}):`
+      : 'Nível de água a montante:';
     pushUniqueRow(
-      'Nível de água a montante',
-      'Nível de água a montante:',
+      'Nível a montante',
+      nivelLabel,
       dados.alturaSubmersa
         ? `${Number(dados.alturaSubmersa).toLocaleString('pt-BR', {
             minimumFractionDigits: 2,

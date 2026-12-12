@@ -45,7 +45,8 @@ function resolveThinkingLevel(rawLevel) {
   if (
     normalized === ThinkingLevel.LOW ||
     normalized === ThinkingLevel.MEDIUM ||
-    normalized === ThinkingLevel.HIGH
+    normalized === ThinkingLevel.HIGH ||
+    normalized === ThinkingLevel.XHIGH
   ) {
     return normalized;
   }
@@ -57,21 +58,23 @@ function parsePositiveInt(raw, fallback) {
   return Number.isInteger(num) && num > 0 ? num : fallback;
 }
 
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.5-flash-lite';
+const VALID_DEFAULT_MODEL = 'gemini-4-hydrogen';
+const VALID_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || '').trim() || VALID_DEFAULT_MODEL;
 const GEMINI_THINKING_LEVEL = resolveThinkingLevel(process.env.GEMINI_THINKING_LEVEL);
 
-// Modelos de fallback caso o principal esteja indisponível (503/504)
+// Modelos de fallback caso o principal esteja indisponível (503/504/404/timeout)
 const GEMINI_FALLBACK_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-].filter(m => m !== GEMINI_MODEL);
+  VALID_DEFAULT_MODEL,
+  VALID_FALLBACK_MODEL,
+].filter((m, idx, arr) => m !== GEMINI_MODEL && arr.indexOf(m) === idx);
 
-// Modelos que NÃO suportam thinkingConfig
+// Modelos que NÃO precisam de thinkingConfig explícito (gemini-3.1-flash-lite usa MINIMAL por padrão)
 const MODELS_WITHOUT_THINKING = new Set([
-  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
 ]);
 const MAX_BODY_BYTES = 50 * 1024 * 1024; // 50 MB para uploads de imagem em Base64
-const MAX_CONTEXT_CHARS = 4000;
+const MAX_CONTEXT_CHARS = 6000;
 const MAX_HISTORY_MESSAGES = 12; // Até 6 turnos completos
 const MAX_CONCURRENT_GEMINI = parsePositiveInt(process.env.GEMINI_MAX_CONCURRENT, 5);
 const MAX_QUEUE_SIZE = parsePositiveInt(process.env.GEMINI_MAX_QUEUE_SIZE, 50);
@@ -87,10 +90,18 @@ const DAILY_QUOTA_FALLBACK_COOLDOWN_MS = parsePositiveInt(
   15 * 60 * 1000
 );
 const MAX_RPM_429_RETRIES = 2;
-const GEMINI_REQUEST_TIMEOUT_MS = parsePositiveInt(process.env.GEMINI_REQUEST_TIMEOUT_MS, 25000);
+const GEMINI_REQUEST_TIMEOUT_MS = parsePositiveInt(process.env.GEMINI_REQUEST_TIMEOUT_MS, 45000);
 
-const SYSTEM_INSTRUCTION =
-  'Você é o Tutor de Mecânica dos Fluidos (Hidrostática e Empuxo) do EUREKA. Explique como um professor universitário didático, claro e direto. Quando houver CONTEXTO DA SIMULAÇÃO ATIVA, baseie toda explicação exatamente nesses valores calculados pelo laboratório. PROIBIDO usar LaTeX ($...$, \\text{}, ^); escreva unidades em texto limpo (ex.: kg/m³, N, m², Pa).';
+const SYSTEM_INSTRUCTION = [
+  'Você é o Tutor de Mecânica dos Fluidos (Hidrostática e Empuxo) do laboratório virtual EUREKA. Explique como um professor universitário didático, claro e direto, apresentando o raciocínio físico antes das equações.',
+  '1. PRIORIDADE DO CONTEXTO ATIVO: Quando houver CONTEXTO DA SIMULAÇÃO ATIVA, utilize prioritariamente esses parâmetros, propriedades (ex.: massa específica a 20 °C, gravidade, dimensões) e vínculos do cenário ativo, prevalecendo sobre valores genéricos de livro ou turnos anteriores.',
+  '2. ESTADO DA SIMULAÇÃO E DADOS INSUFICIENTES: Nunca aceite valores iniciais de controles ou estimativas de entrada como resultados calculados de equilíbrio sem verificar as equações com os dados disponíveis. Se o Status for "Aguardando Análise", informe explicitamente que o usuário ainda não clicou em "Analisar" para consolidar os resultados; trate qualquer prévia marcada no contexto como estimativa automática ao vivo e não afirme que o equilíbrio está consolidado sem demonstrar o balanço de momentos. Se faltarem dados, reconheça a limitação e nunca invente valores ou condições de contorno.',
+  '3. INTERPRETAÇÃO FÍSICA, GEOMETRIA E APOIOS: Diferencie claramente fluidos em faces opostas (montante à esquerda × jusante à direita) de camadas verticais sobrepostas; comprimento inclinado L do desnível vertical Δz = L·sen(θ); centro de gravidade (CG) do centro de pressão (CP). Sempre confira a equação de momentos e o sentido físico das reações antes de concluir.',
+  '4. CONVENÇÃO DE SINAIS E SENTIDO FÍSICO NO APOIO B (CASO 13 / FUNDO LISO): Na comporta articulada no topo A com fundo liso em B, o motor usa ΣM_A = M_mont,A + M_W,A - M_jus,A - R_B·Δx = 0 (anti-horário +). A força hidrostática de montante na face esquerda e o peso próprio W pressionam a base B para baixo/contra o fundo no sentido anti-horário (aumentando R_B > 0, isto é, MAIOR COMPRESSÃO no apoio), enquanto a força hidrostática de jusante atua no sentido horário aliviando R_B até R_B = 0 (iminência de perda de contato/abertura). Jamais confunda aumento de compressão (R_B > 0, ex.: ao elevar a massa específica de montante mantendo h fixo) com perda de contato. Ao elevar a densidade ou nível de montante, é necessária maior profundidade h de jusante para restabelecer R_B = 0.',
+  '5. CAMPOS BLOQUEADOS: Se o contexto indicar campo_nivel_jus=BLOQUEADO (cálculo automático ativo), NUNCA recomende ao usuário digitar ou alterar manualmente esse campo bloqueado; explique que o valor é determinado automaticamente pelo critério de equilíbrio (e só ficaria editável se a opção automática fosse desmarcada).',
+  '6. CONSISTÊNCIA DIMENSIONAL E FORMATAÇÃO: Confira as unidades conforme o sistema ativo (SI ou Técnico). PROIBIDO usar LaTeX ($...$, \\text{}, ^); escreva fórmulas e unidades em texto limpo (ex.: kg/m³, N, N·m, m², kPa).',
+  '7. TERMINOLOGIA TÉCNICA: Em superfícies planas, use \'força hidrostática\'; reserve \'empuxo\' ao Princípio de Arquimedes (corpos imersos).',
+].join('\n');
 
 let cachedApiKey = '';
 let cachedClient = null;
@@ -108,11 +119,45 @@ const inFlightRequests = new Map();
 const waitQueue = [];
 let activeGeminiCount = 0;
 
+const circuitBreakerByModel = new Map();
 const circuitBreakerState = {
   blockedUntilMs: 0,
   retryDelayKnown: false,
   apiKeyFingerprint: '',
 };
+
+const ALL_CONFIGURED_MODELS = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
+
+function getAvailableModels(now = Date.now()) {
+  return ALL_CONFIGURED_MODELS.filter((model) => {
+    const entry = circuitBreakerByModel.get(model);
+    return !entry || entry.blockedUntilMs <= now;
+  });
+}
+
+function getAggregateCircuitBreakerStatus(now = Date.now()) {
+  const available = getAvailableModels(now);
+  if (available.length > 0) {
+    return { active: false, blockedUntilMs: 0, retryDelayKnown: false };
+  }
+  let earliestBlockedUntilMs = Infinity;
+  let retryDelayKnown = false;
+  for (const model of ALL_CONFIGURED_MODELS) {
+    const entry = circuitBreakerByModel.get(model);
+    if (entry && entry.blockedUntilMs > now && entry.blockedUntilMs < earliestBlockedUntilMs) {
+      earliestBlockedUntilMs = entry.blockedUntilMs;
+      retryDelayKnown = Boolean(entry.retryDelayKnown);
+    }
+  }
+  if (!Number.isFinite(earliestBlockedUntilMs)) {
+    return { active: false, blockedUntilMs: 0, retryDelayKnown: false };
+  }
+  return {
+    active: true,
+    blockedUntilMs: earliestBlockedUntilMs,
+    retryDelayKnown,
+  };
+}
 
 const metricsState = {
   startedAtIso: new Date().toISOString(),
@@ -170,6 +215,7 @@ function getGeminiClient() {
     if (circuitBreakerState.apiKeyFingerprint && circuitBreakerState.apiKeyFingerprint !== fp) {
       circuitBreakerState.blockedUntilMs = 0;
       circuitBreakerState.retryDelayKnown = false;
+      circuitBreakerByModel.clear();
     }
     circuitBreakerState.apiKeyFingerprint = fp;
   }
@@ -355,7 +401,8 @@ function normalizeConceptualText(rawText) {
     .trim();
 }
 
-export function isStandaloneConceptualQuestion(contents) {
+export function isStandaloneConceptualQuestion(contents, hasActiveSimulation = false) {
+  if (hasActiveSimulation) return false;
   if (!Array.isArray(contents) || contents.length !== 1) return false;
   const onlyTurn = contents[0];
   if (!onlyTurn || onlyTurn.role !== 'user' || !Array.isArray(onlyTurn.parts)) return false;
@@ -404,6 +451,23 @@ export function isStandaloneConceptualQuestion(contents) {
     'cilindro',
     'lama',
     'mercurio',
+    'glicerina',
+    'agua',
+    'pressao',
+    'equilibrio',
+    'articulac',
+    'apoio',
+    'peso',
+    'fluido',
+    'densidade',
+    'massa especifica',
+    'momento',
+    'reacao',
+    'nivel',
+    'profundidade',
+    'montante',
+    'jusante',
+    'forca',
     'imagem',
     'figura',
     'grafico',
@@ -618,9 +682,12 @@ function sanitizeErrorMessage(raw) {
 
 function classifyGeminiError(error) {
   if (error?.code === 'CIRCUIT_BREAKER_OPEN') {
+    const agg = getAggregateCircuitBreakerStatus();
+    const blockedUntilMs = agg.active ? agg.blockedUntilMs : circuitBreakerState.blockedUntilMs;
+    const retryDelayKnown = agg.active ? agg.retryDelayKnown : circuitBreakerState.retryDelayKnown;
     const remainingSec = Math.max(
       1,
-      Math.ceil((circuitBreakerState.blockedUntilMs - Date.now()) / 1000)
+      Math.ceil((blockedUntilMs - Date.now()) / 1000)
     );
     return {
       statusCode: 429,
@@ -628,9 +695,9 @@ function classifyGeminiError(error) {
       rawMessage: 'Circuit breaker ativo após esgotamento de cota diária gratuita.',
       code: 'QUOTA_EXCEEDED',
       isDailyFreeTier: true,
-      retryAfterSeconds: circuitBreakerState.retryDelayKnown ? remainingSec : undefined,
-      retryDelayKnown: circuitBreakerState.retryDelayKnown,
-      message: circuitBreakerState.retryDelayKnown
+      retryAfterSeconds: retryDelayKnown ? remainingSec : undefined,
+      retryDelayKnown,
+      message: retryDelayKnown
         ? 'O Tutor Inteligente está temporariamente indisponível porque a cota diária gratuita da API Gemini foi atingida. As solicitações serão liberadas após a renovação da cota.'
         : 'O Tutor Inteligente está temporariamente indisponível porque a cota diária gratuita da API Gemini foi atingida (horário exato de renovação não informado pela API).',
     };
@@ -829,116 +896,173 @@ function enqueueGeminiTask(fn) {
 }
 
 async function callGeminiSerialized({ ai, systemInstruction, contents }) {
-  if (circuitBreakerState.blockedUntilMs > Date.now()) {
+  if (getAvailableModels().length === 0) {
     const err = new Error('CIRCUIT_BREAKER_OPEN');
     err.code = 'CIRCUIT_BREAKER_OPEN';
     throw err;
   }
 
   return enqueueGeminiTask(async () => {
-    if (circuitBreakerState.blockedUntilMs > Date.now()) {
+    const modelsToTry = getAvailableModels();
+    if (modelsToTry.length === 0) {
       const err = new Error('CIRCUIT_BREAKER_OPEN');
       err.code = 'CIRCUIT_BREAKER_OPEN';
       throw err;
     }
 
-    let rpmRetries = 0;
-    let transientRetries = 0;
-
-    const modelsToTry = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
     let lastError = null;
 
-    for (const currentModel of modelsToTry) {
+    for (let modelIdx = 0; modelIdx < modelsToTry.length; modelIdx += 1) {
+      const currentModel = modelsToTry[modelIdx];
+      const hasNextFallback = modelIdx < modelsToTry.length - 1;
       let rpmRetries = 0;
       let transientRetries = 0;
-
       const supportsThinking = !MODELS_WITHOUT_THINKING.has(currentModel);
-      const modelConfig = {
-        systemInstruction,
-        abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
-      };
-      if (supportsThinking) {
-        modelConfig.thinkingConfig = { thinkingLevel: GEMINI_THINKING_LEVEL };
-      }
 
-    while (true) {
-      try {
-        const result = await ai.models.generateContent({
-          model: currentModel,
-          config: modelConfig,
-          contents,
-        });
-        if (currentModel !== GEMINI_MODEL) {
-          console.info(`[API /api/chat] Fallback: respondeu via modelo ${currentModel} (principal ${GEMINI_MODEL} indisponível)`);
+      while (true) {
+        // Cria um AbortSignal novo a cada tentativa para evitar reaproveitar timer expirado em retentativas
+        const modelConfig = {
+          systemInstruction,
+          abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
+        };
+        if (supportsThinking) {
+          modelConfig.thinkingConfig = { thinkingLevel: GEMINI_THINKING_LEVEL };
         }
-        return result;
-      } catch (attemptError) {
-        const status = Number(attemptError?.status || attemptError?.statusCode || attemptError?.code || 0);
-        const msg = String(attemptError?.message || '').toUpperCase();
-        const is429 =
-          status === 429 ||
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('QUOTA') ||
-          msg.includes('RATE LIMIT');
 
-        if (is429) {
-          metricsState.errors429Total += 1;
-          const retryDelayInfo = parseRetryDelaySeconds(attemptError);
-          const isDaily = isDaily429QuotaError(attemptError?.message, retryDelayInfo);
+        try {
+          const result = await ai.models.generateContent({
+            model: currentModel,
+            config: modelConfig,
+            contents,
+          });
+          if (currentModel !== GEMINI_MODEL) {
+            console.info(`[API /api/chat] Fallback: respondeu via modelo ${currentModel} (principal ${GEMINI_MODEL} indisponível)`);
+          }
+          return { response: result, usedModel: currentModel };
+        } catch (attemptError) {
+          if (attemptError && typeof attemptError === 'object') {
+            attemptError._eurekaModel = currentModel;
+          }
+          const errName = String(attemptError?.name || '').toUpperCase();
+          const status = Number(attemptError?.status || attemptError?.statusCode || attemptError?.code || 0);
+          const msg = String(attemptError?.message || '').toUpperCase();
+          const is429 =
+            status === 429 ||
+            msg.includes('RESOURCE_EXHAUSTED') ||
+            msg.includes('QUOTA') ||
+            msg.includes('RATE LIMIT');
 
-          if (isDaily) {
-            metricsState.errors429Daily += 1;
-            const durationMs = retryDelayInfo.known
-              ? Math.min(retryDelayInfo.seconds, 86400) * 1000
-              : DAILY_QUOTA_FALLBACK_COOLDOWN_MS;
-            circuitBreakerState.blockedUntilMs = Date.now() + durationMs;
-            circuitBreakerState.retryDelayKnown = retryDelayInfo.known;
-            console.warn('[API /api/chat] Cota diária esgotada — circuit breaker ativado:', {
-              retryDelayKnown: retryDelayInfo.known,
-              cooldownSeconds: Math.round(durationMs / 1000),
-            });
-            throw attemptError; // Não realiza retentativas em cota diária
+          if (is429) {
+            metricsState.errors429Total += 1;
+            const retryDelayInfo = parseRetryDelaySeconds(attemptError);
+            const isDaily = isDaily429QuotaError(attemptError?.message, retryDelayInfo);
+
+            if (isDaily) {
+              metricsState.errors429Daily += 1;
+              const durationMs = retryDelayInfo.known
+                ? Math.min(retryDelayInfo.seconds, 86400) * 1000
+                : DAILY_QUOTA_FALLBACK_COOLDOWN_MS;
+              circuitBreakerByModel.set(currentModel, {
+                blockedUntilMs: Date.now() + durationMs,
+                retryDelayKnown: retryDelayInfo.known,
+              });
+              const agg = getAggregateCircuitBreakerStatus();
+              circuitBreakerState.blockedUntilMs = agg.blockedUntilMs;
+              circuitBreakerState.retryDelayKnown = agg.retryDelayKnown;
+              console.warn(`[API /api/chat] Cota diária esgotada para ${currentModel}:`, {
+                retryDelayKnown: retryDelayInfo.known,
+                cooldownSeconds: Math.round(durationMs / 1000),
+                willFallback: hasNextFallback,
+              });
+              if (hasNextFallback) {
+                lastError = attemptError;
+                break;
+              }
+              throw attemptError; // Todos os modelos disponíveis esgotaram cota diária
+            }
+
+            metricsState.errors429Rpm += 1;
+            if (rpmRetries >= MAX_RPM_429_RETRIES) {
+              if (hasNextFallback) {
+                lastError = attemptError;
+                console.warn(`[API /api/chat] Limite RPM em ${currentModel}, tentando fallback...`);
+                break;
+              }
+              throw attemptError;
+            }
+            rpmRetries += 1;
+            const waitMs =
+              retryDelayInfo.known && retryDelayInfo.seconds <= 5
+                ? Math.max(1000, retryDelayInfo.seconds * 1000)
+                : 1500 * rpmRetries;
+            console.warn(
+              `[API /api/chat] HTTP 429 por minuto (RPM), espera progressiva ${waitMs}ms (tentativa ${rpmRetries}/${MAX_RPM_429_RETRIES})...`
+            );
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+            continue;
           }
 
-          metricsState.errors429Rpm += 1;
-          if (rpmRetries >= MAX_RPM_429_RETRIES) {
-            throw attemptError;
+          const isTimeoutOrAbort =
+            errName === 'TIMEOUTERROR' ||
+            errName === 'ABORTERROR' ||
+            msg.includes('ABORTED') ||
+            msg.includes('TIMEOUT') ||
+            msg.includes('ETIMEDOUT') ||
+            msg.includes('FETCH FAILED');
+
+          const isModelNotFound =
+            status === 404 ||
+            msg.includes('NOT_FOUND') ||
+            (msg.includes('MODEL') && (msg.includes('NOT FOUND') || msg.includes('NOT SUPPORTED')));
+
+          const isTransient5xx =
+            status === 502 ||
+            status === 503 ||
+            status === 504 ||
+            msg.includes('UNAVAILABLE') ||
+            msg.includes('HIGH DEMAND');
+
+          if (isModelNotFound && hasNextFallback) {
+            lastError = attemptError;
+            console.warn(`[API /api/chat] Modelo ${currentModel} indisponível (${status || 'NOT_FOUND'}), tentando fallback...`);
+            break;
           }
-          rpmRetries += 1;
-          const waitMs =
-            retryDelayInfo.known && retryDelayInfo.seconds <= 5
-              ? Math.max(1000, retryDelayInfo.seconds * 1000)
-              : 1500 * rpmRetries;
-          console.warn(
-            `[API /api/chat] HTTP 429 por minuto (RPM), espera progressiva ${waitMs}ms (tentativa ${rpmRetries}/${MAX_RPM_429_RETRIES})...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, waitMs));
-          continue;
-        }
 
-        const isTransient5xx =
-          status === 503 || status === 504 || msg.includes('UNAVAILABLE') || msg.includes('HIGH DEMAND');
-        if (isTransient5xx && transientRetries < 2) {
-          transientRetries += 1;
-          const delayMs = 700 * transientRetries;
-          console.warn(
-            `[API /api/chat] Erro transitório (${status || 'UNAVAILABLE'}) em ${currentModel}, tentativa ${transientRetries}/2; aguardando ${delayMs}ms...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-          continue;
-        }
+          if (isTransient5xx && transientRetries < 2) {
+            transientRetries += 1;
+            const delayMs = 700 * transientRetries;
+            console.warn(
+              `[API /api/chat] Erro transitório (${status || 'UNAVAILABLE'}) em ${currentModel}, tentativa ${transientRetries}/2; aguardando ${delayMs}ms...`
+            );
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            continue;
+          }
 
-        // Se é erro transitório e há modelos de fallback, tenta o próximo
-        if (isTransient5xx) {
-          lastError = attemptError;
-          console.warn(`[API /api/chat] Modelo ${currentModel} indisponível, tentando fallback...`);
-          break; // sai do while, vai para o próximo modelo no for
-        }
+          if (isTimeoutOrAbort) {
+            if (hasNextFallback) {
+              lastError = attemptError;
+              console.warn(`[API /api/chat] Tempo limite excedido em ${currentModel}, tentando fallback...`);
+              break;
+            }
+            if (transientRetries < 1) {
+              transientRetries += 1;
+              console.warn(`[API /api/chat] Tempo limite excedido em ${currentModel}, realizando nova tentativa única...`);
+              await new Promise((resolve) => setTimeout(resolve, 700));
+              continue;
+            }
+          }
 
-        throw attemptError;
+          // Se é erro transitório e há modelos de fallback, tenta o próximo
+          if ((isTransient5xx || isTimeoutOrAbort) && hasNextFallback) {
+            lastError = attemptError;
+            console.warn(`[API /api/chat] Modelo ${currentModel} indisponível, tentando fallback...`);
+            break;
+          }
+
+          throw attemptError;
+        }
       }
     }
-    } // fim do for de modelos
 
     // Se nenhum modelo funcionou, lança o último erro
     if (lastError) throw lastError;
@@ -951,7 +1075,8 @@ export function getMetricsSnapshot() {
       ? Math.round(metricsState.latencyTotalMs / metricsState.latencyCount)
       : 0;
 
-  const circuitActive = circuitBreakerState.blockedUntilMs > Date.now();
+  const aggCircuit = getAggregateCircuitBreakerStatus();
+  const circuitActive = aggCircuit.active;
   const isVercel = Boolean(process.env.VERCEL);
 
   return {
@@ -991,10 +1116,10 @@ export function getMetricsSnapshot() {
     },
     circuitBreaker: {
       active: circuitActive,
-      retryDelayKnown: circuitActive ? circuitBreakerState.retryDelayKnown : false,
+      retryDelayKnown: circuitActive ? aggCircuit.retryDelayKnown : false,
       blockedUntilIso:
-        circuitActive && circuitBreakerState.retryDelayKnown
-          ? new Date(circuitBreakerState.blockedUntilMs).toISOString()
+        circuitActive && aggCircuit.retryDelayKnown
+          ? new Date(aggCircuit.blockedUntilMs).toISOString()
           : null,
     },
   };
@@ -1140,7 +1265,7 @@ export async function handleChatRequest(req, res, options = {}) {
     return;
   }
 
-  const isConceptual = isStandaloneConceptualQuestion(contents);
+  const isConceptual = isStandaloneConceptualQuestion(contents, Boolean(rawContext));
   const effectiveContext = isConceptual ? '' : rawContext;
   const conceptualQuestionText = isConceptual
     ? contents[0].parts.map((p) => p.text || '').join(' ').trim()
@@ -1179,8 +1304,8 @@ export async function handleChatRequest(req, res, options = {}) {
     }
   }
 
-  // 2. Verifica circuit breaker de cota diária antes de enfileirar
-  if (circuitBreakerState.blockedUntilMs > Date.now()) {
+  // 2. Verifica circuit breaker de cota diária antes de enfileirar (somente se todos os modelos estiverem bloqueados)
+  if (getAvailableModels().length === 0) {
     metricsState.requestsRejected += 1;
     metricsState.rejections.dailyQuotaCircuitBreaker += 1;
     const classified = classifyGeminiError({ code: 'CIRCUIT_BREAKER_OPEN' });
@@ -1226,7 +1351,9 @@ export async function handleChatRequest(req, res, options = {}) {
       inFlightRequests.set(dedupKey, pendingPromise);
     }
 
-    const response = await pendingPromise;
+    const callResult = await pendingPromise;
+    const response = callResult && callResult.response ? callResult.response : callResult;
+    const usedModel = (callResult && callResult.usedModel) || GEMINI_MODEL;
     const details = extractGeminiResponseDetails(response);
     const elapsed = Date.now() - reqStartMs;
 
@@ -1234,11 +1361,11 @@ export async function handleChatRequest(req, res, options = {}) {
       metricsState.requestsRejected += 1;
       metricsState.rejections.otherErrors += 1;
       sendJson(res, 502, {
-        error: `O modelo Gemini (${GEMINI_MODEL}) respondeu sem conteúdo de texto (candidates=${details.candidatesCount}, parts=${details.partsCount}, finishReason=${details.finishReason || 'none'}${details.blockReason ? `, blockReason=${details.blockReason}` : ''}).`,
+        error: `O modelo Gemini (${usedModel}) respondeu sem conteúdo de texto (candidates=${details.candidatesCount}, parts=${details.partsCount}, finishReason=${details.finishReason || 'none'}${details.blockReason ? `, blockReason=${details.blockReason}` : ''}).`,
         code: 'EMPTY_RESPONSE',
         diagnostics: {
           hasApiKey: true,
-          model: GEMINI_MODEL,
+          model: usedModel,
           thinkingLevel: GEMINI_THINKING_LEVEL,
           geminiHttpStatus: 200,
           candidatesCount: details.candidatesCount,
@@ -1275,7 +1402,7 @@ export async function handleChatRequest(req, res, options = {}) {
 
     console.info('[API /api/chat] Resposta concluída:', {
       geminiHttpStatus: 200,
-      model: GEMINI_MODEL,
+      model: usedModel,
       thinkingLevel: GEMINI_THINKING_LEVEL,
       latencyMs: elapsed,
       deduplicated: isJoinedDedup,
@@ -1285,7 +1412,7 @@ export async function handleChatRequest(req, res, options = {}) {
 
     sendJson(res, 200, {
       text: details.text,
-      model: GEMINI_MODEL,
+      model: usedModel,
       thinkingLevel: GEMINI_THINKING_LEVEL,
       finishReason: details.finishReason,
       cached: false,
@@ -1293,6 +1420,7 @@ export async function handleChatRequest(req, res, options = {}) {
       usage: details.usage || undefined,
     });
   } catch (error) {
+    const failedModel = error?._eurekaModel || GEMINI_MODEL;
     const classified = classifyGeminiError(error);
     metricsState.requestsRejected += 1;
     if (classified.code === 'QUEUE_FULL') {
@@ -1305,7 +1433,7 @@ export async function handleChatRequest(req, res, options = {}) {
 
     const logFn = classified.statusCode === 429 || classified.code === 'QUEUE_FULL' ? console.warn : console.error;
     logFn('[API /api/chat] Erro retornado pelo Gemini:', {
-      model: GEMINI_MODEL,
+      model: failedModel,
       hasApiKey: true,
       geminiHttpStatus: classified.geminiHttpStatus,
       httpStatusReturned: classified.statusCode,
@@ -1322,7 +1450,7 @@ export async function handleChatRequest(req, res, options = {}) {
         ...(classified.retryAfterSeconds ? { retryAfterSeconds: classified.retryAfterSeconds } : {}),
         diagnostics: {
           hasApiKey: true,
-          model: GEMINI_MODEL,
+          model: failedModel,
           thinkingLevel: GEMINI_THINKING_LEVEL,
           geminiHttpStatus: classified.geminiHttpStatus,
           retryDelayKnown: classified.retryDelayKnown,
@@ -1432,7 +1560,8 @@ if (isDirectExecution && !process.env.VERCEL) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const pathname = (req.url || '/').split('?')[0];
+    const rawPathname = (req.url || '/').split('?')[0];
+    const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : rawPathname;
 
     if (pathname === '/api/chat/metrics') {
       await handleMetricsRequest(req, res);
@@ -1440,7 +1569,7 @@ if (isDirectExecution && !process.env.VERCEL) {
     }
 
     if (pathname === '/api/chat') {
-      await handleChatRequest(req, res);
+      await handleChatRequest(req, res, { allowAnyPath: true });
       return;
     }
 
