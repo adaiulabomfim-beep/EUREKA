@@ -198,7 +198,7 @@ export const TheoryReference: React.FC = () => {
             Em uma superfície plana inclinada de ângulo <strong><MathTex tex="\theta" /></strong> em relação à horizontal, a pressão cresce linearmente ao longo do eixo inclinado <MathTex tex="Y" /> medido a partir da linha de interseção com a superfície livre (NA). A força resultante vale <MathTex tex="F_R = \gamma \cdot h_{\text{CG}} \cdot A" />, onde <MathTex tex="h_{\text{CG}} = Y_{\text{CG}} \cdot \operatorname{sen}(\theta)" /> é a profundidade vertical do centroide da área molhada.
           </p>
           <p className="text-slate-600 dark:text-slate-300 mb-4 text-sm leading-relaxed">
-            Como as pressões mais profundas são maiores, o ponto de aplicação efetivo — o <strong>Centro de Pressão (CP)</strong> — localiza-se sempre abaixo do <strong>Centro de Gravidade (CG)</strong> ao longo do plano da comporta, deslocado de <MathTex tex="\Delta y = I_{xx} / (A \cdot Y_{\text{CG}})" />.
+            Como as pressões mais profundas são maiores, o ponto de aplicação efetivo — o <strong>Centro de Pressão (CP)</strong> — localiza-se abaixo do <strong>Centro de Gravidade (CG)</strong> ao longo do plano da comporta (exceto em superfícies horizontais, nas quais coincidem), deslocado de <MathTex tex="\Delta y = I_{xx} / (A \cdot Y_{\text{CG}})" />.
           </p>
 
           <DiagramaSuperficiePlanaInclinada />

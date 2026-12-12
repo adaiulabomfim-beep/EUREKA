@@ -6,6 +6,7 @@ interface DiagramaFrameProps {
   titulo: React.ReactNode;
   legenda: React.ReactNode;
   children: React.ReactNode;
+  hideNumber?: boolean;
 }
 
 const SVG_FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
@@ -29,21 +30,22 @@ const DiagramaFrame: React.FC<DiagramaFrameProps> = ({
   titulo,
   legenda,
   children,
+  hideNumber,
 }) => (
-  <figure className="my-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 shadow-sm overflow-hidden">
-    <div className="flex items-baseline justify-between gap-2 pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-800">
+  <figure className="my-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/95 p-3 shadow-xs overflow-hidden">
+    <div className="flex items-baseline justify-between gap-2 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
       <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
-        <span className="text-blue-600 dark:text-blue-400 mr-1.5">{numero}.</span>
+        {!hideNumber && <span className="text-blue-600 dark:text-blue-400 mr-1.5">{numero}.</span>}
         {titulo}
       </div>
       <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
         Esquema Técnico (SI)
       </span>
     </div>
-    <div className="w-full overflow-hidden rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80 p-2 sm:p-3">
+    <div className="w-full overflow-hidden rounded-lg bg-slate-50/70 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80 p-2">
       {children}
     </div>
-    <figcaption className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+    <figcaption className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
       {legenda}
     </figcaption>
   </figure>
@@ -302,9 +304,10 @@ export const DiagramaLeiDeStevin: React.FC = () => (
   </DiagramaFrame>
 );
 
-export const DiagramaEmpuxoArquimedes: React.FC = () => (
+export const DiagramaEmpuxoArquimedes: React.FC<{ hideNumber?: boolean }> = ({ hideNumber }) => (
   <DiagramaFrame
     numero="Figura 3"
+    hideNumber={hideNumber}
     titulo={
       <>
         Origem Hidrostática do Empuxo (<MathTex tex="E" />) e Volume de Fluido Deslocado (<MathTex tex="V_{\text{sub}}" />)
@@ -595,9 +598,10 @@ export const DiagramaEstabilidadeMetacentro: React.FC = () => (
   </DiagramaFrame>
 );
 
-export const DiagramaSuperficiePlanaInclinada: React.FC = () => (
+export const DiagramaSuperficiePlanaInclinada: React.FC<{ hideNumber?: boolean }> = ({ hideNumber }) => (
   <DiagramaFrame
     numero="Figura 6"
+    hideNumber={hideNumber}
     titulo={
       <>
         Distribuição de Pressão, Força Resultante (<MathTex tex="F_R" />) e Centro de Pressão (<MathTex tex="CP" />) em Superfície Plana Inclinada
@@ -728,9 +732,10 @@ export const DiagramaSuperficiePlanaInclinada: React.FC = () => (
   </DiagramaFrame>
 );
 
-export const DiagramaComportaDoisFluidos: React.FC = () => (
+export const DiagramaComportaDoisFluidos: React.FC<{ hideNumber?: boolean }> = ({ hideNumber }) => (
   <DiagramaFrame
     numero="Figura 7"
+    hideNumber={hideNumber}
     titulo="Comporta Plana Inclinada Submetida a Dois Fluidos em Faces Opostas (Articulação A e Apoio B)"
     legenda={
       <>
@@ -852,9 +857,10 @@ export const DiagramaComportaDoisFluidos: React.FC = () => (
   </DiagramaFrame>
 );
 
-export const DiagramaBarragemGravidade: React.FC = () => (
+export const DiagramaBarragemGravidade: React.FC<{ hideNumber?: boolean }> = ({ hideNumber }) => (
   <DiagramaFrame
     numero="Figura 8"
+    hideNumber={hideNumber}
     titulo="Barragem de Gravidade: Diagrama de Pressão Hidrostática, Peso Próprio, Subpressão e Critérios de Segurança"
     legenda={
       <>

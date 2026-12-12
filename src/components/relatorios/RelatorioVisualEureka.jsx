@@ -10,6 +10,13 @@ import {
   BookOpen,
 } from 'lucide-react';
 
+import {
+  DiagramaSuperficiePlanaInclinada,
+  DiagramaComportaDoisFluidos,
+  DiagramaEmpuxoArquimedes,
+  DiagramaBarragemGravidade,
+} from '../../../interface/DiagramasTeoricos';
+
 import { formatarDadosSimulacao } from '../../utils/exportacao/formatarDadosSimulacao';
 import { montarEnunciado } from '../../utils/exportacao/montarEnunciado';
 import {
@@ -470,6 +477,7 @@ const signatureOfPages = (pages, qualPage1Count = 0) =>
     .join('/');
 
 const formatarUnidadeTexto = (valor) => {
+  if (React.isValidElement(valor) || (valor && typeof valor === 'object')) return valor;
   const txt = String(valor ?? '');
   if (!txt) return txt;
   const parts = txt.split(/(kg\/m³|N\/m³|kgf\/m³|kgf\/m²|m\/s²|m³|m²|m⁴|R_B)/g);
@@ -1938,6 +1946,7 @@ export const RelatorioVisualEureka = ({
     }
 
     if (dados.tipo === 'comportas') {
+      const hasTie = Boolean(dados.apoios?.temTirante);
       return [
         {
           number: 1,
@@ -1947,7 +1956,7 @@ export const RelatorioVisualEureka = ({
           equation: <MathTex display tex="p(h) = \gamma \cdot h = \rho \cdot g \cdot h" />,
           variables: (
             <>
-              <MathTex tex="p(h)" /> = pressão manométrica na profundidade <MathTex tex="h" /> (<MathTex tex="\text{Pa}" />); <MathTex tex="\gamma" /> = peso específico do fluido (<MathTex tex="\text{N/m}^3" />); <MathTex tex="\rho" /> = densidade (<MathTex tex="\text{kg/m}^3" />); <MathTex tex="h" /> = profundidade vertical (<MathTex tex="\text{m}" />).
+              <MathTex tex="p(h)" /> = pressão manométrica na profundidade <MathTex tex="h" /> (<MathTex tex="\text{Pa}" />); <MathTex tex="\gamma" /> = peso específico do fluido (<MathTex tex="\text{N/m}^3" />); <MathTex tex="\rho = \text{massa específica}" /> (<MathTex tex="\text{kg/m}^3" />); <MathTex tex="h" /> = profundidade vertical (<MathTex tex="\text{m}" />).
             </>
           ),
           application:
@@ -1974,7 +1983,7 @@ export const RelatorioVisualEureka = ({
           title: 'Centroide da Superfície',
           explanation:
             'O centróide (CG) representa o centro geométrico da área molhada da comporta. Sua profundidade vertical e seu momento de inércia centroidal governam tanto a magnitude da força hidrostática quanto a excentricidade da resultante.',
-          equation: <MathTex display tex="h_{\text{cg}} = Y_{\text{CG}} \cdot \operatorname{sen}(\theta) \quad | \quad I_{xx,\text{ret}} = \frac{B \cdot H^3}{12}" />,
+          equation: <MathTex display tex="h_{\text{cg}} = Y_{\text{CG}} \cdot \operatorname{sen}(\theta) \quad | \quad I_{xx} = \frac{b \cdot L^3}{12}" />,
           variables: (
             <>
               <MathTex tex="Y_{\text{CG}}" /> = distância inclinada da superfície livre ao centróide (<MathTex tex="\text{m}" />); <MathTex tex="\theta" /> = inclinação da comporta (<MathTex tex="^\circ" />); <MathTex tex="I_{xx}" /> = momento de inércia centroidal (<MathTex tex="\text{m}^4" />).
@@ -1988,7 +1997,7 @@ export const RelatorioVisualEureka = ({
           number: 4,
           title: 'Centro de Pressão',
           explanation:
-            'Como a pressão hidrostática aumenta com a profundidade, a resultante concentra-se no Centro de Pressão (CP), posicionado sempre abaixo do centroide da área molhada ao longo do plano inclinado.',
+            'Como a pressão hidrostática aumenta com a profundidade, a resultante concentra-se no Centro de Pressão (CP), posicionado abaixo do centroide da área molhada ao longo do plano inclinado (exceto em superfícies horizontais, nas quais coincidem).',
           equation: <MathTex display tex="Y_{\text{CP}} = Y_{\text{CG}} + \frac{I_{xx}}{A \cdot Y_{\text{CG}}} \quad | \quad h_{\text{cp}} = Y_{\text{CP}} \cdot \operatorname{sen}(\theta)" />,
           variables: (
             <>
@@ -2001,32 +2010,42 @@ export const RelatorioVisualEureka = ({
         },
         {
           number: 5,
-          title: 'Braço de Alavanca',
-          explanation:
-            'O braço de alavanca é a distância perpendicular entre a linha de ação de cada força (força hidrostática resultante, peso próprio ou tração no tirante) e o eixo da articulação ou apoio.',
+          title: hasTie ? 'Braço de Alavanca' : 'Momento Estático e Braço de Alavanca',
+          explanation: hasTie
+            ? 'O braço de alavanca é a distância perpendicular entre a linha de ação de cada força (força hidrostática resultante, peso próprio ou tração no tirante) e o eixo da articulação ou apoio.'
+            : 'O braço de alavanca é a distância perpendicular entre a linha de ação de cada força (força hidrostática resultante, peso próprio ou reação no apoio) e o eixo da articulação A.',
           equation: <MathTex display tex="M = F \cdot d_{\perp}" />,
           variables: (
             <>
               <MathTex tex="M" /> = momento estático gerado pela força (<MathTex tex="\text{N}\cdot\text{m}" />); <MathTex tex="F" /> = intensidade da força aplicada (<MathTex tex="\text{N}" />); <MathTex tex="d_{\perp}" /> = braço de alavanca perpendicular ao eixo da dobradiça (<MathTex tex="\text{m}" />).
             </>
           ),
-          application:
-            'Determina a eficácia geométrica do tirante e a ampliação de momento causada pelo deslocamento do centro de pressão em relação ao pino de giro.',
+          application: hasTie
+            ? 'Determina a eficácia geométrica do tirante e a ampliação de momento causada pelo deslocamento do centro de pressão em relação ao pino de giro.'
+            : 'Determina a eficácia geométrica e a ampliação de momento causada pelas forças aplicadas em relação à articulação A.',
           estimatedHeight: 185,
         },
         {
           number: 6,
-          title: 'Equilíbrio de Momentos e Força de Abertura',
-          explanation:
-            'Para manter a comporta fechada em equilíbrio estático, o momento resistente produzido pelo tirante (ou batente) deve anular o momento resultante gerado pela pressão hidrostática e pelo peso próprio em torno da articulação.',
-          equation: <MathTex display tex="\Sigma M_{\text{articulação}} = 0 \;\Rightarrow\; F_{\text{tirante}} = \frac{|M_{\text{articulação}}|}{d_{\text{tirante}} \cdot \operatorname{sen}(\alpha)}" />,
-          variables: (
+          title: hasTie ? 'Equilíbrio de Momentos e Força de Abertura' : 'Equilíbrio de momentos em A e condição de desencosto',
+          explanation: hasTie
+            ? 'Para manter a comporta fechada em equilíbrio estático, o momento resistente produzido pelo tirante deve anular o momento resultante gerado pela pressão hidrostática e pelo peso próprio em torno da articulação.'
+            : 'Para o equilíbrio estático em torno da articulação A, o somatório de momentos considera a força hidrostática de montante, o peso próprio W e a força em jusante, determinando a condição limite de desencosto em B (R_B = 0).',
+          equation: hasTie
+            ? <MathTex display tex="\Sigma M_{\text{articulação}} = 0 \;\Rightarrow\; F_{\text{tirante}} = \frac{|M_{\text{articulação}}|}{d_{\text{tirante}} \cdot \operatorname{sen}(\alpha)}" />
+            : <MathTex display tex="\Sigma M_A = M_{1,\text{A}} + M_{W,\text{A}} - M_{2,\text{A}} - R_B \cdot (L\cos\theta) = 0" />,
+          variables: hasTie ? (
             <>
               <MathTex tex="\Sigma M_{\text{articulação}}" /> = somatório de momentos no pino (<MathTex tex="\text{N}\cdot\text{m}" />); <MathTex tex="F_{\text{tirante}}" /> = força mínima no cabo/tirante (<MathTex tex="\text{N}" />); <MathTex tex="d_{\text{tirante}}" /> = braço de ancoragem (<MathTex tex="\text{m}" />); <MathTex tex="\alpha" /> = ângulo do tirante.
             </>
+          ) : (
+            <>
+              <MathTex tex="M_{1,\text{A}}, M_{2,\text{A}}" /> = momentos hidrostáticos (<MathTex tex="\text{N}\cdot\text{m}" />); <MathTex tex="M_{W,\text{A}}" /> = momento do peso próprio; <MathTex tex="R_B = 0" /> no limiar de abertura.
+            </>
           ),
-          application:
-            'Dimensiona o esforço mínimo necessário no mecanismo de acionamento para conter ou iniciar a abertura da comporta diante da carga hidráulica simulada.',
+          application: hasTie
+            ? 'Dimensiona o esforço mínimo necessário no mecanismo de acionamento para conter ou iniciar a abertura da comporta diante da carga hidráulica simulada.'
+            : 'Determina a profundidade h de jusante para a qual a reação no apoio em fundo liso B é nula (R_B = 0).',
           estimatedHeight: 195,
         },
       ];
@@ -2574,7 +2593,7 @@ export const RelatorioVisualEureka = ({
                           label={<>Face 1 ({upLabel}):</>}
                           value={
                             hasDownAnalyzed
-                              ? <MathTex tex={`${texNum(fmtBr(fdGate.up.FR / 1000))}\\text{ kN} \\;(|\\; h_{\\text{cp}} = ${texNum(fmtBr(fdGate.up.h_cp ?? fdGate.up.h_cg, 3, 3))}\\text{ m})`} />
+                              ? <MathTex tex={`${texNum(fmtBr(fdGate.up.FR / 1000))}\\text{ kN} \\;(h_{\\text{cp}} = ${texNum(fmtBr(fdGate.up.h_cp ?? fdGate.up.h_cg, 3, 3))}\\text{ m})`} />
                               : '-'
                           }
                           tone="blue"
@@ -2583,7 +2602,7 @@ export const RelatorioVisualEureka = ({
                           label={<>Face 2 ({downLabel}):</>}
                           value={
                             hasDownAnalyzed
-                              ? <MathTex tex={`${texNum(fmtBr(fdGate.down.FR / 1000))}\\text{ kN} \\;(|\\; h_{\\text{cp}} = ${texNum(fmtBr(fdGate.down.h_cp ?? fdGate.down.h_cg, 3, 3))}\\text{ m})`} />
+                              ? <MathTex tex={`${texNum(fmtBr(fdGate.down.FR / 1000))}\\text{ kN} \\;(h_{\\text{cp}} = ${texNum(fmtBr(fdGate.down.h_cp ?? fdGate.down.h_cg, 3, 3))}\\text{ m})`} />
                               : '-'
                           }
                           tone="blue"
@@ -3007,6 +3026,20 @@ export const RelatorioVisualEureka = ({
                       </div>
                     </div>
                   </div>
+
+                  {!pageData.theory.isContinuation && (
+                    <div className="mb-3 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-blue-600 mb-1.5 flex items-center justify-between">
+                        <span>Esquema Técnico de Referência</span>
+                        <span className="font-mono text-[9px] text-slate-400">SI</span>
+                      </div>
+                      {dados.tipo === 'comportas' && (
+                        dados.fluidoJusante?.ativo ? <DiagramaComportaDoisFluidos /> : <DiagramaSuperficiePlanaInclinada />
+                      )}
+                      {dados.tipo === 'corpos-imersos' && <DiagramaEmpuxoArquimedes />}
+                      {dados.tipo === 'barragens' && <DiagramaBarragemGravidade />}
+                    </div>
+                  )}
 
                   <div className="flex flex-col gap-[8px]">
                     {pageData.theory.concepts.map((concept) => (
